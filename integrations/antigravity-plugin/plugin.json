@@ -1,0 +1,12 @@
+{
+  "name": "agentwatch",
+  "displayName": "AgentWatch",
+  "version": "1.0.0",
+  "description": "统一监控 Antigravity、Codex 与 DSH 运行态、实时 TPS/TPM、配额燃尽预警、预算及跑完/卡死 200 秒自动关机。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 AgentWatch 侧边监控面板",
+    "查看 Antigravity、Codex 和 DSH 的实时速率与配额",
+    "检查当前工具的今日 Token 花费和缓存命中率"
+  ]
+}

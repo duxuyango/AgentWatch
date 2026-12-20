@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentWatch HUD</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #12141a;
+      --surface: #181b22;
+      --surface-2: #1f222b;
+      --border: rgba(255, 255, 255, 0.13);
+      --border-soft: rgba(255, 255, 255, 0.065);
+      --text: #eef1f6;
+      --dim: #8b91a0;
+      --muted: #5a606f;
+      --mint: #5eead4;
+      --mint-dim: rgba(94, 234, 212, 0.14);
+      --amber: #f5b14c;
+      --danger: #f87171;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      --sans: "Inter", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 12px;
+      overflow: hidden;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .hud-shell {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(ellipse 75% 45% at 22% 0%, rgba(94, 234, 212, 0.08), transparent 65%),
+        linear-gradient(180deg, #1a1d25 0%, #111318 100%);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+      overflow: hidden;
+      transition: border-radius 140ms ease, border-color 160ms ease;
+    }
+    .hud-shell.expanded { border-radius: 14px; }
+    .hud-shell.docked {
+      border-radius: 0 0 8px 8px;
+      background: linear-gradient(90deg, rgba(20, 23, 30, 0.9), var(--mint), rgba(20, 23, 30, 0.9));
+      border-color: var(--mint);
+    }
+    .hud-shell.docked .cap-bar, .hud-shell.docked .drop-body { display: none !important; }
+    .hud-shell.warn.docked {
+      background: linear-gradient(90deg, rgba(28, 22, 18, 0.92), var(--amber), rgba(28, 22, 18, 0.92));
+      border-color: var(--amber);
+    }
+    .hud-shell.warn {
+      background:
+        radial-gradient(ellipse 80% 45% at 22% 0%, rgba(245, 177, 76, 0.14), transparent 65%),
+        linear-gradient(180deg, #1d1b20 0%, #121318 100%);
+      border-color: rgba(245, 177, 76, 0.5);
+    }
+
+    /* ==================== 1. Ultra-Slim 36px Topbar Capsule ==================== */
+    .cap-bar {
+      height: 34px;
+      min-height: 34px;
+      padding: 0 7px 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: grab;
+      flex-shrink: 0;
+    }
+    .hud-shell.expanded .cap-bar {
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .cap-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .cap-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--dim);
+      white-space: nowrap;
+    }
+    .cap-status.run { color: var(--mint); }
+    .cap-status.warn { color: var(--amber); }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .dot.run { background: var(--mint); box-shadow: 0 0 7px rgba(94, 234, 212, 0.85); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 7px rgba(245, 177, 76, 0.9); }
+
+    .sep { width: 1px; height: 12px; background: rgba(255, 255, 255, 0.11); flex-shrink: 0; }
+
+    .tps-chip {
+      font-size: 11.5px;
+      font-weight: 650;
+      color: #c2c8d4;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.055);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .tps-chip.live {
+      color: var(--mint);
+      background: rgba(94, 234, 212, 0.13);
+    }
+
+    .cap-tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .mini-slot {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 5px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: 10.5px;
+      color: var(--dim);
+      white-space: nowrap;
+    }
+    .mini-slot.run { background: rgba(94, 234, 212, 0.11); color: var(--text); }
+    .mini-slot.warn { background: rgba(245, 177, 76, 0.16); color: var(--amber); }
+    .slot-dot { width: 5px; height: 5px; border-radius: 999px; flex-shrink: 0; }
+
+    .cap-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .cap-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--dim);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 130ms ease;
+    }
+    .cap-btn:hover { background: rgba(255, 255, 255, 0.09); color: var(--text); }
+    .cap-btn.armed {
+      color: var(--mint);
+      background: var(--mint-dim);
+      border-color: rgba(94, 234, 212, 0.35);
+    }
+    .cap-btn.warn {
+      color: var(--amber);
+      background: rgba(245, 177, 76, 0.18);
+      border-color: rgba(245, 177, 76, 0.45);
+    }
+    .cap-btn.pinned { color: var(--mint); }
+
+    /* ==================== 2. Expandable Quick-Look Dropdown ==================== */
+    .drop-body {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+      padding: 10px 11px 9px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .hud-shell.expanded .drop-body { display: flex; }
+    .drop-body::-webkit-scrollbar { width: 4px; }
+    .drop-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 99px; }
+
+    /* 4-Tile KPI Header (inspired by antigravity-usage-monitor preview) */
+    .kpi-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .kpi-box {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      padding: 7px 8px;
+      min-width: 0;
+    }
+    .kpi-k { font-size: 10px; color: var(--muted); white-space: nowrap; }
+    .kpi-v {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kpi-v.mint { color: var(--mint); }
+    .kpi-v.warn { color: var(--amber); }
+    .kpi-v.danger { color: var(--danger); }
+    .kpi-s {
+      font-size: 10px;
+      color: var(--dim);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sec-card {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .sec-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--dim);
+    }
+
+    /* Tool Live Rows (Antigravity + Codex + DSH) */
+    .tool-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 56px 56px;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .tool-row:first-of-type { padding-top: 0; border-top: none; }
+    .tool-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .tool-name-row { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px; }
+    .tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--dim);
+    }
+    .tag.run { background: var(--mint-dim); color: var(--mint); }
+    .tag.stalled { background: rgba(245, 177, 76, 0.18); color: var(--amber); }
+    .tag.ctx { background: rgba(255, 255, 255, 0.06); color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
+    .tag.ctx.warn { background: rgba(245, 177, 76, 0.16); color: var(--amber); }
+    .tag.ctx.danger { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+    .tag.cache-warn { background: rgba(245, 177, 76, 0.16); color: var(--amber); font-size: 9.5px; }
+    .tool-sub {
+      font-size: 10.5px;
+      color: var(--dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
+    }
+    .mini-bars {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      align-items: end;
+      gap: 1.5px;
+      height: 16px;
+    }
+    .mb { width: 100%; border-radius: 1.5px; min-height: 2px; background: rgba(255, 255, 255, 0.08); }
+    .mb.on { background: var(--mint); }
+    .mb.w { background: rgba(94, 234, 212, 0.45); }
+    .tool-tps { text-align: right; font-size: 11px; color: var(--dim); white-space: nowrap; }
+    .tool-tps.live { color: var(--mint); font-weight: 600; }
+
+    /* Quotas & Budgets */
+    .q-item { display: flex; flex-direction: column; gap: 3px; }
+    .q-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; gap: 8px; }
+    .q-lbl { display: inline-flex; align-items: center; gap: 5px; color: var(--text); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-track { position: relative; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.075); overflow: visible; }
+    .q-fill { height: 100%; border-radius: 999px; transition: width 260ms ease; }
+    .pace-tick {
+      position: absolute;
+      top: -2.5px;
+      width: 2px;
+      height: 9px;
+      border-radius: 2px;
+      background: #f8fafc;
+      box-shadow: 0 0 5px rgba(255, 255, 255, 0.75);
+      transform: translateX(-1px);
+    }
+    .tag.outage { background: rgba(248, 113, 113, 0.18); color: var(--danger); font-size: 9.5px; }
+    .q-sub { font-size: 10px; color: var(--dim); }
+
+    /* Bottom Footer inside Dropdown */
+    .drop-ft {
+      margin-top: auto;
+      padding-top: 6px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .ft-msg {
+      font-size: 11px;
+      color: var(--dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+    .ft-msg.mint { color: var(--mint); }
+    .ft-msg.warn { color: var(--amber); font-weight: 600; }
+    .ft-btns { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .sm-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+    .sm-btn:hover { background: #262a35; }
+    .sm-btn.danger { background: var(--danger); border-color: transparent; color: #160a0a; }
+    .sm-btn.mint { background: var(--mint-dim); border-color: rgba(94, 234, 212, 0.35); color: var(--mint); }
+  </style>
+</head>
+<body>
+  <div class="hud-shell" id="hudShell">
+    <!-- 1. Ultra-Slim 36px Topbar Capsule -->
+    <div class="cap-bar pywebview-drag-region" id="capBar" title="悬停或点击展开速览 · 拖动可移动位置 · 双击打开完整面板">
+      <div class="cap-left">
+        <svg width="15" height="15" viewBox="0 0 48 48" fill="none" style="flex-shrink:0;">
+          <path d="M8.5 35.5 L19.2 10.2 C19.6 9.3 20.5 8.8 21.5 8.8 H26.6 L18.6 28.4 H22.6 L19.8 35.5 H8.5 Z" fill="#f2f5f9"/>
+          <path id="hudBrandAccent" d="M39.5 12.5 L28.8 37.8 C28.4 38.7 27.5 39.2 26.5 39.2 H21.4 L29.4 19.6 H25.4 L28.2 12.5 H39.5 Z" fill="#5eead4"/>
+        </svg>
+        <span class="cap-status" id="capStatus"><span class="dot" id="capDot"></span><span id="capStatusTxt">空闲</span></span>
+        <span class="sep"></span>
+        <span class="tps-chip mono" id="capTps">0.0 t/s</span>
+      </div>
+
+      <div class="cap-tools" id="capTools"></div>
+
+      <div class="cap-actions">
+        <button class="cap-btn" id="powerBtn" title="开关「跑完自动关机」">
+          <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+          </svg>
+        </button>
+        <button class="cap-btn" id="toggleDropBtn" title="展开 / 固定速览卡">
+          <svg id="chevSvg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. Expandable Multi-Tool Quick-Look Card -->
+    <div class="drop-body" id="dropBody">
+      <div class="kpi-4" id="kpi4"></div>
+
+      <div class="sec-card">
+        <div class="sec-hd">
+          <span>实时监控 · Antigravity / Codex / DSH</span>
+          <span class="mono" id="dropActiveHint">—</span>
+        </div>
+        <div id="dropToolsList"></div>
+      </div>
+
+      <div class="sec-card">
+        <div class="sec-hd">
+          <span>配额池与预算预警</span>
+          <span class="mono" id="dropQuotaHint">—</span>
+        </div>
+        <div id="dropQuotaList" style="display:flex;flex-direction:column;gap:7px;"></div>
+      </div>
+
+      <div class="drop-ft" id="dropFooter"></div>
+    </div>
+  </div>
+
+  <script>
+    let lastData = null;
+    let isExpanded = false;
+    let isPinned = false;
+    let hudAutoDock = false;
+    let isDocked = false;
+    let expandTimer = null;
+    let collapseTimer = null;
+    let dockTimer = null;
+
+    const shell = document.getElementById('hudShell');
+    const chevSvg = document.getElementById('chevSvg');
+    const toggleBtn = document.getElementById('toggleDropBtn');
+    const ACCENTS = {
+      mint: { primary: '#5eead4', dim: 'rgba(94, 234, 212, 0.14)' },
+      glacier: { primary: '#60a5fa', dim: 'rgba(96, 165, 250, 0.15)' },
+      titanium: { primary: '#e2e8f0', dim: 'rgba(226, 232, 240, 0.12)' },
+      amber: { primary: '#f5b14c', dim: 'rgba(245, 177, 76, 0.15)' },
+    };
+    function applyAccent(id) {
+      const t = ACCENTS[id] || ACCENTS.mint;
+      document.documentElement.style.setProperty('--mint', t.primary);
+      document.documentElement.style.setProperty('--mint-dim', t.dim);
+      const blade = document.getElementById('hudBrandAccent');
+      if (blade) blade.setAttribute('fill', t.primary);
+    }
+
+    function fmtTok(n) {
+      const v = Number(n || 0);
+      if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\.00$/, '') + 'B';
+      if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+      return String(Math.round(v));
+    }
+    function fmtCost(c) {
+      const v = Number(c || 0);
+      if (v === 0) return '$0.00';
+      return v >= 10 ? '$' + v.toFixed(2) : '$' + v.toFixed(3);
+    }
+    function fmtAgo(ts) {
+      if (!ts) return '暂无记录';
+      const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+      if (d < 60) return '刚刚';
+      if (d < 3600) return `${Math.floor(d / 60)}m 前`;
+      if (d < 86400) return `${Math.floor(d / 3600)}h 前`;
+      return `${Math.floor(d / 86400)}d 前`;
+    }
+    function toolIcon(id, color, size = 14) {
+      const k = (id || '').toLowerCase();
+      if (k.includes('antigravity')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${color}" style="flex-shrink:0;"><path d="M12 3L4 21h3.2l2.1-5h5.4l2.1 5H20L12 3zm-1.5 10L12 9.2 13.5 13h-3z"/></svg>`;
+      if (k.includes('codex')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" style="flex-shrink:0;"><circle cx="12" cy="12" r="4"/><path d="M12 2a5 5 0 0 1 4.3 2.5A5 5 0 0 1 21 9.5a5 5 0 0 1-1.4 4.8A5 5 0 0 1 17 21a5 5 0 0 1-5-1.4A5 5 0 0 1 6.7 21 5 5 0 0 1 3 14.5a5 5 0 0 1 1.4-4.8A5 5 0 0 1 7 3a5 5 0 0 1 5 1.4"/></svg>`;
+      if (k.includes('dsh')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" style="flex-shrink:0;"><polygon points="12 2 22 12 12 22 2 12 12 2"/></svg>`;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" style="flex-shrink:0;"><circle cx="12" cy="12" r="8"/></svg>`;
+    }
+
+    function setDocked(dock) {
+      if (isDocked === dock) return;
+      isDocked = dock;
+      shell.classList.toggle('docked', dock);
+      fetch('/api/v1/window/' + (dock ? 'hud_dock' : 'hud_undock'), { method: 'POST' }).catch(() => {});
+    }
+
+    function setExpanded(open) {
+      if (open && isDocked) setDocked(false);
+      if (isExpanded === open) return;
+      isExpanded = open;
+      shell.classList.toggle('expanded', open);
+      chevSvg.innerHTML = open ? '<path d="M18 15l-6-6-6 6"/>' : '<path d="M6 9l6 6 6-6"/>';
+      toggleBtn.classList.toggle('pinned', isPinned && open);
+      fetch('/api/v1/window/' + (open ? 'hud_expand' : 'hud_collapse'), { method: 'POST' }).catch(() => {});
+    }
+
+    shell.addEventListener('mouseenter', () => {
+      clearTimeout(collapseTimer);
+      clearTimeout(dockTimer);
+      if (isDocked) setDocked(false);
+      if (!isExpanded) {
+        expandTimer = setTimeout(() => setExpanded(true), 170);
+      }
+    });
+    shell.addEventListener('mouseleave', () => {
+      clearTimeout(expandTimer);
+      if (isExpanded && !isPinned) {
+        collapseTimer = setTimeout(() => {
+          setExpanded(false);
+          if (hudAutoDock) dockTimer = setTimeout(() => setDocked(true), 420);
+        }, 360);
+      } else if (hudAutoDock && !isExpanded && !isPinned) {
+        dockTimer = setTimeout(() => setDocked(true), 450);
+      }
+    });
+    window.addEventListener('blur', () => {
+      clearTimeout(expandTimer);
+      clearTimeout(collapseTimer);
+      clearTimeout(dockTimer);
+      if (isExpanded) {
+        isPinned = false;
+        setExpanded(false);
+      }
+      if (hudAutoDock) setDocked(true);
+    });
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      clearTimeout(expandTimer);
+      clearTimeout(collapseTimer);
+      if (isExpanded && isPinned) {
+        isPinned = false;
+        setExpanded(false);
+      } else {
+        isPinned = true;
+        setExpanded(true);
+      }
+    });
+
+    document.getElementById('capBar').addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      fetch('/api/v1/window/show', { method: 'POST' });
+    });
+
+    document.getElementById('powerBtn').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const cur = !!(lastData?.shutdown?.enabled);
+      await fetch('/api/v1/shutdown/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !cur }),
+      });
+      refreshHud();
+    });
+
+    function renderHud(d) {
+      if (!d) return;
+      lastData = d;
+      if (d.accent_theme) applyAccent(d.accent_theme);
+      hudAutoDock = !!d.hud_auto_dock;
+      if (!hudAutoDock && isDocked) setDocked(false);
+      else if (hudAutoDock && !isExpanded && !isPinned && !isDocked) {
+        clearTimeout(dockTimer);
+        dockTimer = setTimeout(() => { if (!isExpanded && !isPinned && hudAutoDock) setDocked(true); }, 1200);
+      }
+      const sd = d.shutdown || {};
+      const sp = d.speed || {};
+      const isCd = sd.state === 'countdown';
+      const isStalled = (d.stalled_count || 0) > 0;
+      const isRun = (d.running_count || 0) > 0;
+      const liveTps = Number(d.total_tps || 0);
+      const dispTps = liveTps > 0 ? liveTps : Number(sp.display_tps || 0);
+
+      shell.classList.toggle('warn', isCd || isStalled || !!d.budget_alert);
+
+      // 1. Slim Topbar Status & TPS
+      const stWrap = document.getElementById('capStatus');
+      const stDot = document.getElementById('capDot');
+      const stTxt = document.getElementById('capStatusTxt');
+      stWrap.className = 'cap-status ' + (isCd || isStalled ? 'warn' : (isRun ? 'run' : ''));
+      stDot.className = 'dot ' + (isCd || isStalled ? 'warn' : (isRun ? 'run' : ''));
+      if (isCd) {
+        const prefix = sd.trigger_reason === 'stall' ? '卡死' : (sd.trigger_reason === 'deadline' ? '兜底' : '关机');
+        stTxt.textContent = `${prefix} ${sd.countdown_remaining_seconds}s`;
+      } else if (isStalled) {
+        stTxt.textContent = `停滞 ${d.stalled_count}`;
+      } else if (isRun) {
+        stTxt.textContent = `${d.running_count} 运行`;
+      } else {
+        stTxt.textContent = '空闲';
+      }
+
+      const tpsChip = document.getElementById('capTps');
+      tpsChip.className = 'tps-chip mono' + (liveTps > 0 ? ' live' : '');
+      tpsChip.textContent = `${dispTps.toFixed(1)} t/s`;
+
+      const pBtn = document.getElementById('powerBtn');
+      pBtn.className = 'cap-btn ' + (isCd ? 'warn' : (sd.enabled ? 'armed' : ''));
+      pBtn.title = sd.enabled ? `自动关机已开：${sd.message || ''}` : '开启「跑完自动关机」';
+
+      // Slim 3-tool slots (AGY / CDX / DSH)
+      const tools = d.tools || [];
+      document.getElementById('capTools').innerHTML = tools.slice(0, 3).map(t => {
+        const tRun = t.status === 'running';
+        const q0 = (t.quotas && t.quotas[0]) || null;
+        const ctxHot = t.context_percent != null && t.context_percent >= 88;
+        const warn = t.is_stalled || (q0 && q0.is_warning) || !!t.cache_drop_warning || ctxHot;
+        const val = t.is_stalled ? '停滞'
+          : (tRun ? (t.live_tps > 0 ? `${t.live_tps.toFixed(0)}/s` : '跑')
+          : (q0 && q0.remaining_percent != null ? `${Math.round(q0.remaining_percent)}%`
+          : (q0 && q0.balance_text ? q0.balance_text
+          : (t.context_percent != null && t.context_tokens > 0 ? `${Math.round(t.context_percent)}%` : ''))));
+        const tipParts = [t.display_name];
+        if (t.context_percent != null && t.context_tokens > 0) tipParts.push(`CTX ${Math.round(t.context_percent)}%`);
+        if (t.cache_drop_warning) tipParts.push(t.cache_drop_warning);
+        return `<span class="mini-slot ${warn ? 'warn' : (tRun ? 'run' : '')}" title="${tipParts.join(' · ')}">
+          <span class="slot-dot" style="background:${warn ? 'var(--amber)' : (tRun ? 'var(--mint)' : t.color)};"></span>
+          <span>${t.short_code || t.display_name.slice(0, 3)}</span>
+          ${val ? `<span class="mono">${val}</span>` : ''}
+        </span>`;
+      }).join('');
+
+      // 2. Dropdown 4-Tile KPIs
+      const dailyBud = d.budget?.daily || {};
+      const costCls = dailyBud.status === 'exceeded' ? 'danger' : (dailyBud.status === 'warning' ? 'warn' : '');
+      const cr = Number(d.cache_hit_rate || 0);
+      document.getElementById('kpi4').innerHTML = `
+        <div class="kpi-box">
+          <div class="kpi-k">输出速率</div>
+          <div class="kpi-v mono ${liveTps > 0 ? 'mint' : ''}">${dispTps.toFixed(1)} <span style="font-size:10px;font-weight:500;">t/s</span></div>
+          <div class="kpi-s mono">峰值 ${Number(d.peak_tps || 0).toFixed(1)}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-k">吞吐 TPM</div>
+          <div class="kpi-v mono">${fmtTok(sp.tpm || 0)}</div>
+          <div class="kpi-s mono">今日 ${fmtTok(d.today_tokens)}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-k">缓存命中</div>
+          <div class="kpi-v mono ${cr >= 80 ? 'mint' : ''}">${cr.toFixed(1)}%</div>
+          <div class="kpi-s mono">省 ${fmtCost(d.cache_savings)}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-k">今日花费</div>
+          <div class="kpi-v mono ${costCls}">${fmtCost(d.today_cost)}</div>
+          <div class="kpi-s mono">${dailyBud.enabled ? `${dailyBud.percent}% 预算` : `${d.message_count || 0} 消息`}</div>
+        </div>`;
+
+      // 3. Dropdown Multi-Tool Live Rows (Antigravity + Codex + DSH)
+      document.getElementById('dropActiveHint').textContent = `${d.running_count || 0} / ${tools.length} 运行中`;
+      document.getElementById('dropToolsList').innerHTML = tools.map(t => {
+        const tRun = t.status === 'running';
+        const sub = t.is_stalled ? (t.stall_reason || '长时间无新输出')
+          : (t.project ? `${t.project}${t.model ? ' · ' + t.model : ''}` : (t.last_active_at ? fmtAgo(t.last_active_at) : '暂无近期任务'));
+        const spArr = (t.sparkline_60m && t.sparkline_60m.length) ? t.sparkline_60m.slice(-12) : Array(12).fill(0);
+        const padSp = Array(Math.max(0, 12 - spArr.length)).fill(0).concat(spArr);
+        const bars = padSp.map((v, i) => {
+          const val = (tRun && i === 11 && v < 40) ? 70 : v;
+          const h = val > 0 ? Math.max(20, Math.min(100, val)) : 12;
+          return `<div class="mb ${val >= 55 ? 'on' : (val > 0 ? 'w' : '')}" style="height:${h}%;"></div>`;
+        }).join('');
+        const tpsText = t.live_tps > 0 ? `${t.live_tps.toFixed(1)}/s` : (tRun ? (t.is_stalled ? '停滞' : '思考…') : '空闲');
+        const hasCtx = t.context_percent != null && Number(t.context_tokens || 0) > 0;
+        const ctxCls = hasCtx ? (t.context_percent >= 90 ? 'danger' : (t.context_percent >= 75 ? 'warn' : '')) : '';
+        const ctxBadge = hasCtx
+          ? `<span class="tag ctx ${ctxCls}" title="当前上下文窗口：${fmtTok(t.context_tokens)} / ${fmtTok(t.context_limit)}">CTX ${Math.round(t.context_percent)}%</span>`
+          : '';
+        const cacheBadge = t.cache_drop_warning
+          ? `<span class="tag cache-warn" title="${t.cache_drop_warning}">缓存骤降</span>`
+          : '';
+        const outBadge = (t.upstream_status && t.upstream_status.is_degraded)
+          ? `<span class="tag outage" title="${t.upstream_status.incident_title || t.upstream_status.description || '上游异常'}">官方异常</span>`
+          : '';
+        return `
+          <div class="tool-row">
+            <div class="tool-left">
+              ${toolIcon(t.id, t.color, 15)}
+              <div style="min-width:0;">
+                <div class="tool-name-row" style="flex-wrap:wrap;">
+                  <span>${t.display_name}</span>
+                  <span class="tag ${t.is_stalled ? 'stalled' : (tRun ? 'run' : '')}">${t.is_stalled ? '疑似停滞' : (tRun ? '运行中' : '空闲')}</span>
+                  ${ctxBadge}${cacheBadge}${outBadge}
+                </div>
+                <div class="tool-sub" style="${t.is_stalled ? 'color:var(--amber);' : ''}" title="${sub}">${sub}</div>
+              </div>
+            </div>
+            <div class="mini-bars">${bars}</div>
+            <div class="tool-tps mono ${tRun && t.live_tps > 0 ? 'live' : ''}">${tpsText}</div>
+          </div>`;
+      }).join('');
+
+      // 4. Quotas & Budget Pool
+      const qHtml = [];
+      [['今日预算', d.budget?.daily], ['本月预算', d.budget?.monthly]].forEach(([lbl, cap]) => {
+        if (!cap || !cap.enabled) return;
+        const col = cap.status === 'exceeded' ? 'var(--danger)' : (cap.status === 'warning' ? 'var(--amber)' : 'var(--mint)');
+        qHtml.push(`
+          <div class="q-item">
+            <div class="q-top">
+              <span class="q-lbl"><span class="slot-dot" style="background:${col};"></span>${lbl}</span>
+              <span class="mono" style="color:${col};font-weight:600;">$${Number(cap.spent_usd || 0).toFixed(2)} / $${Number(cap.limit_usd || 0).toFixed(0)}</span>
+            </div>
+            <div class="q-track"><div class="q-fill" style="width:${Math.min(100, cap.percent || 0)}%;background:${col};"></div></div>
+            <div class="q-sub">${cap.eta_text || `${cap.percent}%`}</div>
+          </div>`);
+      });
+
+      const qItems = [];
+      tools.forEach(t => {
+        if (t.quotas && t.quotas.length) {
+          t.quotas.forEach(b => qItems.push({ tool: t.display_name, color: t.color, ...b }));
+        } else if (t.id === 'dsh' || t.id === 'antigravity') {
+          qItems.push({ tool: t.display_name, color: t.color, label: t.quota_source_label || '未配置额度源', remaining_percent: null, balance_text: t.quota_error ? '待配置' : '仅监控', is_warning: false, burn_forecast: t.quota_error || '' });
+        }
+      });
+      qItems.forEach(b => {
+        const col = b.is_warning ? 'var(--amber)' : b.color;
+        const right = b.balance_text || (b.remaining_percent != null ? `剩 ${b.remaining_percent}%` : '—');
+        const tick = (b.remaining_percent != null && b.time_remaining_percent != null)
+          ? `<div class="pace-tick" style="left:${Math.max(2, Math.min(98, b.time_remaining_percent))}%;" title="时间节奏刻度：已过 ${b.elapsed_percent}%"></div>`
+          : '';
+        qHtml.push(`
+          <div class="q-item">
+            <div class="q-top">
+              <span class="q-lbl"><span class="slot-dot" style="background:${b.color};"></span>${b.tool} · ${b.label}</span>
+              <span class="mono" style="color:${b.is_warning ? 'var(--amber)' : 'var(--text)'};font-weight:600;">${right}</span>
+            </div>
+            ${b.remaining_percent != null ? `<div class="q-track"><div class="q-fill" style="width:${b.remaining_percent}%;background:${col};"></div>${tick}</div>` : ''}
+            ${b.burn_forecast ? `<div class="q-sub" style="${b.will_exhaust_before_reset ? 'color:var(--amber);' : ''}">${b.burn_forecast}</div>` : ''}
+          </div>`);
+      });
+      document.getElementById('dropQuotaHint').textContent = d.min_quota_percent != null ? `最低剩 ${Math.round(d.min_quota_percent)}%` : '实时同步';
+      document.getElementById('dropQuotaList').innerHTML = qHtml.slice(0, 5).join('') || `<div class="q-sub">暂无配额数据</div>`;
+
+      // 5. Footer Controls
+      const ft = document.getElementById('dropFooter');
+      const msgCls = isCd ? 'warn' : (sd.enabled ? 'mint' : '');
+      const msgTxt = isCd ? sd.message : (sd.enabled ? `护航中 · ${sd.message}` : '自动关机：关（纯监控）');
+      ft.innerHTML = `
+        <span class="ft-msg ${msgCls}" title="${msgTxt}">${msgTxt}</span>
+        <div class="ft-btns">
+          ${isCd ? '<button class="sm-btn danger" id="ftCancelBtn">取消关机</button>' : ''}
+          <button class="sm-btn mint" id="ftOpenBtn">完整面板</button>
+          <button class="sm-btn" id="ftHideBtn" title="隐藏顶部悬浮胶囊">隐藏</button>
+        </div>`;
+      const cb = document.getElementById('ftCancelBtn');
+      if (cb) cb.addEventListener('click', () => fetch('/api/v1/shutdown/cancel', { method: 'POST' }).then(refreshHud));
+      document.getElementById('ftOpenBtn').addEventListener('click', () => fetch('/api/v1/window/show', { method: 'POST' }));
+      document.getElementById('ftHideBtn').addEventListener('click', () => {
+        fetch('/api/v1/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mini_hud_enabled: false }),
+        });
+      });
+    }
+
+    async function refreshHud() {
+      try {
+        const res = await fetch('/api/v1/hud');
+        renderHud(await res.json());
+      } catch (_) {}
+    }
+
+    function connectSSE() {
+      const es = new EventSource('/api/v1/events');
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'activity_updated' || msg.type === 'quota_updated' || msg.type === 'shutdown_tick' || msg.type === 'config_updated') {
+            if (msg.type === 'config_updated' && msg.data?.accent_theme) applyAccent(msg.data.accent_theme);
+            refreshHud();
+          }
+        } catch (_) {}
+      };
+      es.onerror = () => { es.close(); setTimeout(connectSSE, 3000); };
+    }
+
+    refreshHud().then(connectSSE);
+  </script>
+</body>
+</html>

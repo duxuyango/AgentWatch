@@ -1,0 +1,18 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "AgentWatch",
+  "description": "统一监控 Antigravity、Codex 与 DSH 的运行态、实时 TPS/TPM、配额池、预算及跑完/卡死自动关机。",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "AgentWatch",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "AgentWatch"
+      }
+    ]
+  }
+}

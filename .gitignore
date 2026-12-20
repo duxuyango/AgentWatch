@@ -1,0 +1,32 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local User Runtime Data & Secrets (NEVER commit personal DB/config/keys)
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# External user-installed plugins (keep README only)
+plugins/*.py
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.bak
+*.tmp

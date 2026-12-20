@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentWatch</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f1013;
+      --surface: #16181e;
+      --surface-2: #1d2028;
+      --border: rgba(255, 255, 255, 0.075);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eceff4;
+      --dim: #8a909e;
+      --muted: #5b606e;
+      --mint: #5eead4;
+      --mint-dim: rgba(94, 234, 212, 0.14);
+      --mint-border: rgba(94, 234, 212, 0.34);
+      --amber: #f5b14c;
+      --danger: #f87171;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+      --sans: "Inter", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 99px; }
+
+    .wrap {
+      padding: 12px 12px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    /* Header */
+    .hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .brand-tile {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: linear-gradient(155deg, #1f222a, #101217);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .wordmark { font-size: 14px; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
+    .wordmark b { font-weight: 800; color: var(--mint); }
+    .hd-btns { display: flex; align-items: center; gap: 5px; }
+
+    .btn {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--dim);
+      font-size: 11.5px;
+      font-family: inherit;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: all 140ms ease;
+      white-space: nowrap;
+    }
+    .btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
+    .btn.active { color: var(--mint); border-color: var(--mint-border); background: var(--mint-dim); }
+    .btn.mint { background: var(--mint); border-color: transparent; color: #0a1211; font-weight: 700; }
+    .btn.mint:hover { filter: brightness(1.06); }
+    .btn.danger { background: var(--danger); border-color: transparent; color: #160a0a; font-weight: 700; }
+    .btn.spin svg { animation: spin 0.7s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+    .card.live { border-color: rgba(94, 234, 212, 0.28); }
+    .card.warn { border-color: rgba(245, 177, 76, 0.45); }
+    .card-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .kicker { font-size: 11.5px; font-weight: 600; color: var(--dim); letter-spacing: 0.02em; }
+
+    .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--muted); flex-shrink: 0; }
+    .dot.run { background: var(--mint); box-shadow: 0 0 8px rgba(94, 234, 212, 0.8); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 8px rgba(245, 177, 76, 0.85); }
+
+    /* Live Speed Card */
+    .speed-mid { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+    .speed-big { font-size: 28px; font-weight: 700; line-height: 1; color: #c7cdd8; letter-spacing: -0.03em; }
+    .speed-big.live { color: var(--mint); }
+    .speed-big small { font-size: 12px; font-weight: 500; color: var(--dim); margin-left: 3px; }
+    .speed-tpm { margin-top: 5px; font-size: 11.5px; color: var(--dim); }
+    .spark-svg { width: 132px; height: 48px; flex-shrink: 0; }
+    .model-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-top: 7px;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .kv { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+
+    /* 2x2 Today KPIs */
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .kpi-tile {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      min-width: 0;
+    }
+    .kpi-v { font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi-v.mint { color: var(--mint); }
+    .kpi-v.warn { color: var(--amber); }
+    .kpi-v.danger { color: var(--danger); }
+    .kpi-l { font-size: 11px; color: var(--dim); margin-top: 2px; }
+
+    /* Multi-Tool Live Rows (Antigravity + Codex + DSH) */
+    .tool-item {
+      padding: 8px 9px;
+      border-radius: 9px;
+      background: var(--surface-2);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tool-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tool-id { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: 12.5px; min-width: 0; }
+    .tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--dim);
+    }
+    .tag.run { background: var(--mint-dim); color: var(--mint); }
+    .tag.stalled { background: rgba(245, 177, 76, 0.18); color: var(--amber); }
+    .tag.ctx { background: rgba(255, 255, 255, 0.06); color: var(--dim); font-family: var(--mono); font-size: 10px; }
+    .tag.ctx.warn { background: rgba(245, 177, 76, 0.16); color: var(--amber); }
+    .tag.ctx.danger { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+    .ctx-line { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: var(--dim); }
+    .ctx-bar { flex: 1; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+    .ctx-fill { height: 100%; border-radius: 999px; background: var(--mint); transition: width 260ms ease; }
+    .ctx-fill.warn { background: var(--amber); }
+    .ctx-fill.danger { background: var(--danger); }
+    .cache-warn-line { font-size: 10.5px; color: var(--amber); background: rgba(245, 177, 76, 0.1); border: 1px solid rgba(245, 177, 76, 0.28); border-radius: 6px; padding: 3px 7px; }
+    .tool-sub { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bars-20 {
+      display: grid;
+      grid-template-columns: repeat(20, 1fr);
+      align-items: end;
+      gap: 2px;
+      height: 15px;
+    }
+    .b20 { width: 100%; border-radius: 1.5px; min-height: 2px; background: rgba(255, 255, 255, 0.075); }
+    .b20.hi { background: var(--mint); }
+    .b20.mid { background: rgba(94, 234, 212, 0.45); }
+
+    /* Quotas */
+    .q-row { display: flex; flex-direction: column; gap: 4px; }
+    .q-track { position: relative; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: visible; }
+    .q-fill { height: 100%; border-radius: 999px; transition: width 260ms ease; }
+    .pace-tick { position: absolute; top: -2.5px; width: 2px; height: 9px; border-radius: 2px; background: #f8fafc; box-shadow: 0 0 5px rgba(255, 255, 255, 0.75); transform: translateX(-1px); }
+    .tag.outage { background: rgba(248, 113, 113, 0.18); color: var(--danger); font-size: 10px; }
+    .q-sub { font-size: 11px; color: var(--dim); }
+
+    /* Switch */
+    .switch {
+      position: relative;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.15);
+      cursor: pointer;
+      transition: background 170ms ease;
+      flex-shrink: 0;
+    }
+    .switch[data-on="true"] { background: var(--mint); }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      background: #0f1013;
+      transition: transform 170ms ease;
+    }
+    .switch[data-on="true"]::after { transform: translateX(15px); }
+
+    .note-box {
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(94, 234, 212, 0.08);
+      border: 1px solid rgba(94, 234, 212, 0.22);
+      font-size: 11.5px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .note-box.warn {
+      background: rgba(245, 177, 76, 0.12);
+      border-color: rgba(245, 177, 76, 0.4);
+      color: var(--amber);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Header -->
+    <header class="hd">
+      <div class="brand">
+        <div class="brand-tile">
+          <svg width="16" height="16" viewBox="0 0 48 48" fill="none">
+            <path d="M8.5 35.5 L19.2 10.2 C19.6 9.3 20.5 8.8 21.5 8.8 H26.6 L18.6 28.4 H22.6 L19.8 35.5 H8.5 Z" fill="#f2f5f9"/>
+            <path id="sideBrandAccent" d="M39.5 12.5 L28.8 37.8 C28.4 38.7 27.5 39.2 26.5 39.2 H21.4 L29.4 19.6 H25.4 L28.2 12.5 H39.5 Z" fill="#5eead4"/>
+          </svg>
+        </div>
+        <span class="wordmark">Agent<b>Watch</b></span>
+      </div>
+      <div class="hd-btns">
+        <button class="btn" id="hudPinBtn" title="开关桌面顶栏超薄悬浮胶囊">顶栏胶囊</button>
+        <button class="btn" id="openDeskBtn" title="打开 AgentWatch 桌面完整面板">完整窗口</button>
+        <button class="btn" id="refreshBtn" title="立即刷新" style="padding:0 6px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 1. 实时速率卡 -->
+    <section class="card" id="speedCard">
+      <div class="card-hd">
+        <span class="kicker">实时速率</span>
+        <span style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dim);" id="speedStatusWrap">
+          <span class="dot" id="speedDot"></span><span id="speedStatus">同步中</span>
+        </span>
+      </div>
+      <div class="speed-mid">
+        <div>
+          <div class="speed-big mono" id="speedVal">0<small>tok/s</small></div>
+          <div class="speed-tpm mono" id="speedTpm">≈ 0 TPM</div>
+        </div>
+        <div class="spark-svg" id="speedSpark"></div>
+      </div>
+      <div class="model-list" id="speedModels"></div>
+    </section>
+
+    <!-- 2. 今日 2x2 核心指标 -->
+    <section class="kpi-grid" id="todayKpis"></section>
+
+    <!-- 3. 三工具实时泳道（Antigravity + Codex + DSH） -->
+    <section class="card">
+      <div class="card-hd">
+        <span class="kicker">多工具实时监控</span>
+        <span class="mono" style="font-size:11px;color:var(--dim);" id="toolsHint">Antigravity · Codex · DSH</span>
+      </div>
+      <div id="toolsList" style="display:flex;flex-direction:column;gap:7px;"></div>
+    </section>
+
+    <!-- 4. 配额池与预算预警 -->
+    <section class="card">
+      <div class="card-hd">
+        <span class="kicker">配额池与预算预警</span>
+        <span class="mono" style="font-size:11px;color:var(--dim);" id="quotaHint">—</span>
+      </div>
+      <div id="quotaList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </section>
+
+    <!-- 5. 挂机自动关机与卡死 200s 护航 -->
+    <section class="card" id="shutdownCard">
+      <div class="card-hd">
+        <span class="kicker">跑完自动关机 & 卡死 200s 保护</span>
+        <button class="switch" id="shutdownSw" data-on="false" title="开关「跑完自动关机」"></button>
+      </div>
+      <div id="shutdownBody"></div>
+    </section>
+  </div>
+
+  <script>
+    let currentData = null;
+    const ACCENTS = {
+      mint: { primary: '#5eead4', dim: 'rgba(94, 234, 212, 0.14)', border: 'rgba(94, 234, 212, 0.34)', rgb: '94,234,212' },
+      glacier: { primary: '#60a5fa', dim: 'rgba(96, 165, 250, 0.15)', border: 'rgba(96, 165, 250, 0.36)', rgb: '96,165,250' },
+      titanium: { primary: '#e2e8f0', dim: 'rgba(226, 232, 240, 0.12)', border: 'rgba(226, 232, 240, 0.32)', rgb: '226,232,240' },
+      amber: { primary: '#f5b14c', dim: 'rgba(245, 177, 76, 0.15)', border: 'rgba(245, 177, 76, 0.38)', rgb: '245,177,76' },
+    };
+    let activeAccent = ACCENTS.mint;
+    function applyAccent(id) {
+      activeAccent = ACCENTS[id] || ACCENTS.mint;
+      document.documentElement.style.setProperty('--mint', activeAccent.primary);
+      document.documentElement.style.setProperty('--mint-dim', activeAccent.dim);
+      document.documentElement.style.setProperty('--mint-border', activeAccent.border);
+      const blade = document.getElementById('sideBrandAccent');
+      if (blade) blade.setAttribute('fill', activeAccent.primary);
+    }
+
+    function fmtTok(n) {
+      const v = Number(n || 0);
+      if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\.00$/, '') + 'B';
+      if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+      return String(Math.round(v));
+    }
+    function fmtCost(c) {
+      const v = Number(c || 0);
+      if (v === 0) return '$0.00';
+      return v >= 10 ? '$' + v.toFixed(2) : '$' + v.toFixed(3);
+    }
+    function fmtMins(m) {
+      const mins = Math.max(0, Math.round(Number(m || 0)));
+      if (mins < 60) return mins + 'm';
+      const h = Math.floor(mins / 60), r = mins % 60;
+      return r ? `${h}h ${r}m` : `${h}h`;
+    }
+    function fmtAgo(ts) {
+      if (!ts) return '暂无记录';
+      const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+      if (d < 60) return '刚刚';
+      if (d < 3600) return `${Math.floor(d / 60)} 分钟前`;
+      if (d < 86400) return `${Math.floor(d / 3600)} 小时前`;
+      return `${Math.floor(d / 86400)} 天前`;
+    }
+    function toolIcon(id, color, size = 14) {
+      const k = (id || '').toLowerCase();
+      if (k.includes('antigravity')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${color}" style="flex-shrink:0;"><path d="M12 3L4 21h3.2l2.1-5h5.4l2.1 5H20L12 3zm-1.5 10L12 9.2 13.5 13h-3z"/></svg>`;
+      if (k.includes('codex')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" style="flex-shrink:0;"><circle cx="12" cy="12" r="4"/><path d="M12 2a5 5 0 0 1 4.3 2.5A5 5 0 0 1 21 9.5a5 5 0 0 1-1.4 4.8A5 5 0 0 1 17 21a5 5 0 0 1-5-1.4A5 5 0 0 1 6.7 21 5 5 0 0 1 3 14.5a5 5 0 0 1 1.4-4.8A5 5 0 0 1 7 3a5 5 0 0 1 5 1.4"/></svg>`;
+      if (k.includes('dsh')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" style="flex-shrink:0;"><polygon points="12 2 22 12 12 22 2 12 12 2"/></svg>`;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" style="flex-shrink:0;"><circle cx="12" cy="12" r="8"/></svg>`;
+    }
+
+    async function postAction(action, extra = {}) {
+      const res = await fetch('/api/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...extra }),
+      });
+      const out = await res.json();
+      if (out && out.snapshot) render(out.snapshot);
+      return out;
+    }
+
+    function render(d) {
+      if (!d) return;
+      currentData = d;
+      if (d.accent_theme) applyAccent(d.accent_theme);
+      const sp = d.speed || {};
+      const sd = d.shutdown || {};
+      const isRun = !!sp.is_running || (d.running_count || 0) > 0;
+      const tps = Number(sp.display_tps || d.total_tps || 0);
+      const tpm = Number(sp.tpm || 0);
+
+      // Header buttons state
+      const hudBtn = document.getElementById('hudPinBtn');
+      hudBtn.classList.toggle('active', !!d.mini_hud_enabled && !!d.engine_running);
+      hudBtn.textContent = d.mini_hud_enabled && d.engine_running ? '顶栏胶囊: 开' : '顶栏胶囊';
+      document.getElementById('openDeskBtn').textContent = d.engine_running ? '完整窗口' : '启动引擎';
+
+      // 1. Live Speed Card
+      document.getElementById('speedCard').classList.toggle('live', isRun);
+      document.getElementById('speedDot').className = 'dot ' + (isRun ? 'run' : '');
+      const stEl = document.getElementById('speedStatus');
+      stEl.textContent = isRun ? `${d.running_count || 1} 运行中` : '空闲';
+      stEl.style.color = isRun ? 'var(--mint)' : 'var(--dim)';
+
+      const valEl = document.getElementById('speedVal');
+      valEl.classList.toggle('live', isRun && tps > 0);
+      const dispTps = tps >= 10 ? Math.round(tps).toString() : tps.toFixed(1).replace(/\.0$/, '');
+      valEl.innerHTML = `${dispTps}<small>tok/s</small>`;
+      const ttft = Number(sp.latest_ttft_ms || 0);
+      const ttftS = ttft > 0 ? (ttft >= 1000 ? `${(ttft / 1000).toFixed(1)}s` : `${ttft}ms`) : '';
+      const subCnt = Number(sp.active_subagents || 0);
+      document.getElementById('speedTpm').textContent =
+        `≈ ${fmtTok(tpm)} TPM` + (ttftS ? ` · TTFT ${ttftS}` : '') + (subCnt > 0 ? ` · ${subCnt} 子代理` : '');
+
+      const raw = Array.isArray(sp.series) && sp.series.length ? sp.series.map(Number) : [0, 0];
+      const pts = raw.length === 1 ? [raw[0], raw[0]] : raw;
+      const W = 132, H = 48, padX = 6, padT = 6, padB = 5;
+      const maxV = Math.max(...pts, 1);
+      const coords = pts.map((v, i) => ({
+        x: padX + (i / (pts.length - 1)) * (W - padX * 2),
+        y: padT + (1 - Math.max(0, v) / maxV) * (H - padT - padB),
+      }));
+      const lineD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${(H - padB).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(H - padB).toFixed(1)} Z`;
+      const last = coords[coords.length - 1];
+      const col = isRun ? activeAccent.primary : '#9aa1b0';
+      document.getElementById('speedSpark').innerHTML = `
+        <svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="spG" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${isRun ? `rgba(${activeAccent.rgb},0.26)` : 'rgba(154,161,176,0.18)'}"/>
+              <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+            </linearGradient>
+          </defs>
+          <line x1="${padX}" y1="${H - padB}" x2="${W - padX}" y2="${H - padB}" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
+          <path d="${areaD}" fill="url(#spG)"/>
+          <path d="${lineD}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="6" fill="${isRun ? `rgba(${activeAccent.rgb},0.28)` : 'rgba(154,161,176,0.24)'}"/>
+          <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3" fill="${col}"/>
+        </svg>`;
+
+      const models = sp.by_model || [];
+      document.getElementById('speedModels').innerHTML = models.length
+        ? models.map(m => `<div class="kv"><span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${toolIcon(m.provider_id || m.model, m.is_live ? '#5eead4' : '#8a909e', 13)}${m.model}</span><span class="mono" style="color:${m.is_live ? 'var(--mint)' : 'var(--dim)'};flex-shrink:0;">${m.tps >= 10 ? Math.round(m.tps) : Number(m.tps || 0).toFixed(1)} tok/s</span></div>`).join('')
+        : `<div style="font-size:11.5px;color:var(--muted);">暂无模型速率记录</div>`;
+
+      // 2. Today 2x2 KPIs
+      const dailyBud = d.budget?.daily || {};
+      const costCls = dailyBud.status === 'exceeded' ? 'danger' : (dailyBud.status === 'warning' ? 'warn' : '');
+      const cr = Number(d.cache_hit_rate || 0);
+      document.getElementById('todayKpis').innerHTML = `
+        <div class="kpi-tile"><div class="kpi-v mono">${fmtTok(d.today_tokens)}</div><div class="kpi-l">今日 Token</div></div>
+        <div class="kpi-tile"><div class="kpi-v mono ${costCls}">${fmtCost(d.today_cost)}</div><div class="kpi-l">${dailyBud.enabled ? `今日预算 ${dailyBud.percent}%` : '今日估算花费'}</div></div>
+        <div class="kpi-tile"><div class="kpi-v mono ${cr >= 80 ? 'mint' : ''}">${cr.toFixed(1)}%</div><div class="kpi-l">缓存命中 · 省 ${fmtCost(d.cache_savings)}</div></div>
+        <div class="kpi-tile"><div class="kpi-v mono">${fmtMins(d.active_minutes)} · ${d.message_count || 0}</div><div class="kpi-l">活跃时长 · 消息数</div></div>`;
+
+      // 3. Multi-tool Live Lanes (Antigravity + Codex + DSH)
+      const tools = d.tools || [];
+      document.getElementById('toolsHint').textContent = `${d.running_count || 0} / ${tools.length} 运行中`;
+      document.getElementById('toolsList').innerHTML = tools.map(t => {
+        const tRun = t.status === 'running';
+        const sub = t.is_stalled ? (t.stall_reason || '长时间无新输出')
+          : (t.project ? `${t.project}${t.model ? ' · ' + t.model : ''}` : (t.last_active_at ? fmtAgo(t.last_active_at) : '暂无近期记录'));
+        const spArr = (t.sparkline_60m && t.sparkline_60m.length) ? t.sparkline_60m.slice(-20) : Array(20).fill(0);
+        const padSp = Array(Math.max(0, 20 - spArr.length)).fill(0).concat(spArr);
+        const bars = padSp.map((v, idx) => {
+          const val = (tRun && idx === 19 && v < 40) ? 72 : v;
+          const h = val > 0 ? Math.max(18, Math.min(100, val)) : 12;
+          return `<div class="b20 ${val >= 55 ? 'hi' : (val > 0 ? 'mid' : '')}" style="height:${h}%;"></div>`;
+        }).join('');
+        const speedTxt = t.live_tps > 0 ? `${t.live_tps.toFixed(1)} tok/s` : (tRun ? (t.is_stalled ? '停滞' : '思考中…') : '0.0 tok/s');
+        const hasCtx = t.context_percent != null && Number(t.context_tokens || 0) > 0;
+        const ctxPct = hasCtx ? Math.min(100, Math.round(t.context_percent)) : 0;
+        const ctxCls = ctxPct >= 90 ? 'danger' : (ctxPct >= 75 ? 'warn' : '');
+        const ctxHtml = hasCtx
+          ? `<div class="ctx-line" title="当前上下文窗口：${fmtTok(t.context_tokens)} / ${fmtTok(t.context_limit)}">
+               <span class="mono" style="color:${ctxCls === 'danger' ? 'var(--danger)' : (ctxCls === 'warn' ? 'var(--amber)' : 'var(--dim)')};">CTX ${ctxPct}%</span>
+               <div class="ctx-bar"><div class="ctx-fill ${ctxCls}" style="width:${ctxPct}%;"></div></div>
+               <span class="mono" style="font-size:10px;color:var(--muted);">${fmtTok(t.context_tokens)}/${fmtTok(t.context_limit)}</span>
+             </div>`
+          : '';
+        const cacheWarnHtml = t.cache_drop_warning
+          ? `<div class="cache-warn-line">${t.cache_drop_warning}</div>`
+          : '';
+        const outBadge = (t.upstream_status && t.upstream_status.is_degraded)
+          ? `<span class="tag outage" title="${t.upstream_status.incident_title || t.upstream_status.description || '上游异常'}">官方异常</span>`
+          : '';
+        return `
+          <div class="tool-item">
+            <div class="tool-top">
+              <div class="tool-id">
+                ${toolIcon(t.id, t.color, 15)}
+                <span>${t.display_name}</span>
+                <span class="tag ${t.is_stalled ? 'stalled' : (tRun ? 'run' : '')}">${t.is_stalled ? '疑似停滞' : (tRun ? '运行中' : '空闲')}</span>
+                ${outBadge}
+              </div>
+              <span class="mono" style="font-size:11.5px;color:${tRun && t.live_tps > 0 ? 'var(--mint)' : 'var(--dim)'};">${speedTxt}</span>
+            </div>
+            <div class="tool-sub" style="${t.is_stalled ? 'color:var(--amber);' : ''}" title="${sub}">${sub}</div>
+            <div class="bars-20">${bars}</div>
+            ${ctxHtml}${cacheWarnHtml}
+          </div>`;
+      }).join('') || `<div class="q-sub">暂未检测到工具</div>`;
+
+      // 4. Quotas & Budgets
+      const qHtml = [];
+      [['今日预算', d.budget?.daily], ['本月预算', d.budget?.monthly]].forEach(([lbl, cap]) => {
+        if (!cap || !cap.enabled) return;
+        const col = cap.status === 'exceeded' ? 'var(--danger)' : (cap.status === 'warning' ? 'var(--amber)' : 'var(--mint)');
+        qHtml.push(`
+          <div class="q-row">
+            <div class="kv"><span>${lbl}</span><span class="mono" style="color:${col};font-weight:600;">$${Number(cap.spent_usd || 0).toFixed(2)} / $${Number(cap.limit_usd || 0).toFixed(0)}</span></div>
+            <div class="q-track"><div class="q-fill" style="width:${Math.min(100, cap.percent || 0)}%;background:${col};"></div></div>
+            <div class="q-sub">${cap.eta_text || `${cap.percent}%`}</div>
+          </div>`);
+      });
+
+      tools.forEach(t => {
+        if (t.quotas && t.quotas.length) {
+          t.quotas.forEach(b => {
+            const col = b.is_warning ? 'var(--amber)' : t.color;
+            const right = b.balance_text || (b.remaining_percent != null ? `剩 ${b.remaining_percent}%` : '—');
+            const tick = (b.remaining_percent != null && b.time_remaining_percent != null)
+              ? `<div class="pace-tick" style="left:${Math.max(2, Math.min(98, b.time_remaining_percent))}%;" title="时间节奏刻度：已过 ${b.elapsed_percent}%"></div>`
+              : '';
+            const paceTag = b.pace_status === 'fast'
+              ? ` <span class="tag stalled" style="font-size:9.5px;">偏快 +${Math.round(b.pace_delta_percent || 0)}%</span>`
+              : '';
+            qHtml.push(`
+              <div class="q-row">
+                <div class="kv">
+                  <span style="display:inline-flex;align-items:center;gap:6px;">${toolIcon(t.id, t.color, 13)}${t.display_name} · ${b.label}${paceTag}</span>
+                  <span class="mono" style="color:${b.is_warning ? 'var(--amber)' : 'var(--text)'};font-weight:600;">${right}</span>
+                </div>
+                ${b.remaining_percent != null ? `<div class="q-track"><div class="q-fill" style="width:${b.remaining_percent}%;background:${col};"></div>${tick}</div>` : ''}
+                ${b.burn_forecast ? `<div class="q-sub" style="${b.will_exhaust_before_reset ? 'color:var(--amber);' : ''}">${b.burn_forecast}</div>` : ''}
+              </div>`);
+          });
+        } else {
+          qHtml.push(`
+            <div class="kv" style="font-size:11.5px;">
+              <span style="display:inline-flex;align-items:center;gap:6px;color:var(--dim);">${toolIcon(t.id, t.color, 13)}${t.display_name}</span>
+              <span style="color:var(--muted);">${t.quota_error ? '待配置额度源' : (t.quota_source_label || '仅监控运行态')}</span>
+            </div>`);
+        }
+      });
+      document.getElementById('quotaHint').textContent = d.min_quota_percent != null ? `最低剩 ${Math.round(d.min_quota_percent)}%` : '实时只读';
+      document.getElementById('quotaList').innerHTML = qHtml.join('');
+
+      // 5. Auto-Shutdown & Stall Guard Control
+      const sdCard = document.getElementById('shutdownCard');
+      const sdSw = document.getElementById('shutdownSw');
+      const sdBody = document.getElementById('shutdownBody');
+      const isCd = sd.state === 'countdown';
+      sdCard.classList.toggle('warn', isCd);
+      sdSw.dataset.on = sd.enabled ? 'true' : 'false';
+
+      if (!d.engine_running) {
+        sdSw.style.opacity = '0.45';
+        sdBody.innerHTML = `
+          <div class="note-box">
+            <span>守护引擎未启动（当前为侧边只读模式）</span>
+            <button class="btn mint" id="launchBtn">一键启动</button>
+          </div>`;
+        document.getElementById('launchBtn').addEventListener('click', async () => {
+          const btn = document.getElementById('launchBtn');
+          btn.textContent = '启动中...';
+          await postAction('launch_engine');
+        });
+      } else {
+        sdSw.style.opacity = '1';
+        if (isCd) {
+          sdBody.innerHTML = `
+            <div class="note-box warn">
+              <span>${sd.message}</span>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:7px;">
+              <button class="btn danger" id="cancelSdBtn" style="flex:1;justify-content:center;">取消关机</button>
+              ${sd.trigger_reason === 'stall' ? `<button class="btn" id="snoozeBtn" style="flex:1;justify-content:center;">继续等待 ${sd.stall_threshold_minutes || 10}m</button>` : ''}
+            </div>`;
+          document.getElementById('cancelSdBtn').addEventListener('click', () => postAction('cancel_shutdown'));
+          const snz = document.getElementById('snoozeBtn');
+          if (snz) snz.addEventListener('click', () => postAction('snooze_stall'));
+        } else {
+          sdBody.innerHTML = `<div class="q-sub" style="color:${sd.enabled ? 'var(--mint)' : 'var(--dim)'};">${sd.message || '纯监控模式（开启右上角开关启用护航）'}</div>`;
+        }
+      }
+    }
+
+    async function loadSnapshot() {
+      try {
+        const res = await fetch('/api/snapshot');
+        render(await res.json());
+      } catch (_) {}
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('refreshBtn');
+      btn.classList.add('spin');
+      try { await postAction('refresh'); } finally { setTimeout(() => btn.classList.remove('spin'), 350); }
+    });
+    document.getElementById('openDeskBtn').addEventListener('click', () => {
+      if (currentData && !currentData.engine_running) postAction('launch_engine');
+      else postAction('focus_desktop');
+    });
+    document.getElementById('hudPinBtn').addEventListener('click', async () => {
+      if (currentData && !currentData.engine_running) {
+        await postAction('launch_engine');
+      }
+      await postAction('toggle_hud', { enabled: !(currentData && currentData.mini_hud_enabled) });
+    });
+    document.getElementById('shutdownSw').addEventListener('click', async () => {
+      if (currentData && !currentData.engine_running) {
+        await postAction('launch_engine');
+      }
+      await postAction('toggle_shutdown', { enabled: !(currentData?.shutdown?.enabled) });
+    });
+
+    loadSnapshot();
+    setInterval(() => {
+      if (!document.hidden) loadSnapshot();
+    }, 5000);
+  </script>
+</body>
+</html>
