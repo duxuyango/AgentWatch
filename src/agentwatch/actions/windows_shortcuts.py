@@ -3,12 +3,16 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import plistlib
+import shlex
+import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from agentwatch.core.branding import ensure_brand_ico
+from agentwatch.core.branding import ensure_brand_icns, ensure_brand_ico
 from agentwatch.core.config import get_project_root
 
 logger = logging.getLogger(__name__)
@@ -41,14 +45,32 @@ def _resolve_windows_folders() -> tuple[Path, Path]:
     return desktop, start_menu
 
 
+def _resolve_macos_folders() -> tuple[Path, Path]:
+    home = Path.home()
+    return home / "Desktop", home / "Applications"
+
+
 def get_ico_path(accent_color: str = "#5eead4", force_rebuild: bool = False) -> Path:
     root = get_project_root()
+    if platform.system() == "Darwin":
+        return ensure_brand_icns(root / "assets" / "agentwatch.icns", accent_color=accent_color, force=force_rebuild)
     return ensure_brand_ico(root / "assets" / "agentwatch.ico", accent_color=accent_color, force=force_rebuild)
 
 
 def get_shortcut_status() -> dict[str, Any]:
-    desktop, start_menu = _resolve_windows_folders()
     root = get_project_root()
+    if platform.system() == "Darwin":
+        desktop, apps_dir = _resolve_macos_folders()
+        icns = root / "assets" / "agentwatch.icns"
+        return {
+            "ico_exists": icns.exists(),
+            "ico_path": str(icns),
+            "desktop_exists": (desktop / "AgentWatch.app").exists(),
+            "desktop_path": str(desktop / "AgentWatch.app"),
+            "start_menu_exists": (apps_dir / "AgentWatch.app").exists(),
+            "start_menu_path": str(apps_dir / "AgentWatch.app"),
+        }
+    desktop, start_menu = _resolve_windows_folders()
     ico = root / "assets" / "agentwatch.ico"
     return {
         "ico_exists": ico.exists(),
@@ -60,10 +82,76 @@ def get_shortcut_status() -> dict[str, Any]:
     }
 
 
+def _create_macos_app_bundle(location: str = "desktop", accent_color: str = "#5eead4") -> tuple[bool, str]:
+    loc = (location or "desktop").strip().lower()
+    desktop, apps_dir = _resolve_macos_folders()
+    if loc == "desktop":
+        app_bundle = desktop / "AgentWatch.app"
+        loc_label = "桌面"
+    elif loc in ("start_menu", "startmenu", "applications"):
+        app_bundle = apps_dir / "AgentWatch.app"
+        loc_label = "应用程序 (~/Applications)"
+    else:
+        return False, f"不支持的快捷方式位置: {location}"
+
+    root = get_project_root()
+    icns_src = ensure_brand_icns(root / "assets" / "agentwatch.icns", accent_color=accent_color, force=True)
+
+    py_bin = root / ".venv" / "bin" / "python"
+    if not py_bin.exists():
+        py3 = root / ".venv" / "bin" / "python3"
+        py_bin = py3 if py3.exists() else Path(sys.executable)
+
+    try:
+        contents = app_bundle / "Contents"
+        macos_dir = contents / "MacOS"
+        res_dir = contents / "Resources"
+        macos_dir.mkdir(parents=True, exist_ok=True)
+        res_dir.mkdir(parents=True, exist_ok=True)
+
+        info_plist = {
+            "CFBundleName": "AgentWatch",
+            "CFBundleDisplayName": "AgentWatch",
+            "CFBundleIdentifier": "com.agentwatch.desktop",
+            "CFBundleVersion": "1.1.0",
+            "CFBundleShortVersionString": "1.1.0",
+            "CFBundleExecutable": "AgentWatch",
+            "CFBundleIconFile": "AppIcon",
+            "CFBundlePackageType": "APPL",
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "12.0",
+        }
+        with open(contents / "Info.plist", "wb") as f:
+            plistlib.dump(info_plist, f)
+
+        shutil.copy2(icns_src, res_dir / "AppIcon.icns")
+
+        launcher = macos_dir / "AgentWatch"
+        script = (
+            "#!/bin/bash\n"
+            f"cd {shlex.quote(str(root))} || exit 1\n"
+            "export PYTHONUTF8=1\n"
+            f"exec {shlex.quote(str(py_bin))} -m agentwatch \"$@\"\n"
+        )
+        launcher.write_bytes(script.encode("utf-8"))
+        try:
+            launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        except Exception:
+            pass
+
+        return True, f"已创建{loc_label}应用图标（AgentWatch.app）"
+    except Exception as exc:
+        logger.warning("macOS app bundle creation failed (%s): %s", loc, exc)
+        return False, f"创建{loc_label}应用图标失败: {exc}"
+
+
 def create_windows_shortcut(location: str = "desktop", accent_color: str = "#5eead4") -> tuple[bool, str]:
-    """Create a native Windows .lnk shortcut with the custom 03 Interlock .ico mark."""
-    if platform.system() != "Windows":
-        return False, "仅支持 Windows 平台"
+    """Create a native Windows .lnk shortcut or macOS .app bundle with the custom 03 Interlock icon."""
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        return _create_macos_app_bundle(location=location, accent_color=accent_color)
+    if sys_name != "Windows":
+        return False, "仅支持 Windows 与 macOS 平台"
 
     loc = (location or "desktop").strip().lower()
     desktop, start_menu = _resolve_windows_folders()
@@ -95,13 +183,13 @@ def create_windows_shortcut(location: str = "desktop", accent_color: str = "#5ee
     )
 
     try:
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        win_kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if hasattr(subprocess, "CREATE_NO_WINDOW") else {}
         res = subprocess.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
             capture_output=True,
             text=True,
             timeout=10,
-            creationflags=creationflags,
+            **win_kw,
         )
         if res.returncode != 0:
             err = (res.stderr or res.stdout or "").strip()[:160]

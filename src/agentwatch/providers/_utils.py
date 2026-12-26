@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import platform
 import subprocess
 import threading
 import time
@@ -118,13 +119,18 @@ async def run_quota_json_command(command: str, timeout: float = 10.0) -> dict[st
         return None
 
     def _exec() -> dict[str, Any] | None:
+        win_kw = (
+            {"creationflags": subprocess.CREATE_NO_WINDOW}
+            if platform.system() == "Windows" and hasattr(subprocess, "CREATE_NO_WINDOW")
+            else {}
+        )
         proc = subprocess.run(
             command,
             shell=True,
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **win_kw,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
             return None

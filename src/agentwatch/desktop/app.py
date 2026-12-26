@@ -13,7 +13,10 @@ import time
 import webbrowser
 from typing import Any
 
-import pystray
+try:
+    import pystray  # type: ignore
+except Exception:  # pragma: no cover - optional on macOS
+    pystray = None  # type: ignore
 import uvicorn
 
 from agentwatch.actions.windows_hotkeys import WindowsHotkeyManager
@@ -123,8 +126,29 @@ HUD_DOCK_W = 240
 HUD_DOCK_H = 6
 
 
+def _escape_applescript_str(text: str) -> str:
+    return (text or "").replace("\\", "\\\\").replace('"', '\\"').replace("\r", " ").replace("\n", " ")
+
+
+def _send_macos_notification(title: str, message: str) -> None:
+    """Deliver a native macOS Notification Center banner via osascript (no extra dependencies)."""
+    if platform.system() != "Darwin":
+        return
+    t = _escape_applescript_str((title or "AgentWatch")[:64])
+    m = _escape_applescript_str((message or "")[:240])
+    try:
+        subprocess.Popen(
+            ["osascript", "-e", f'display notification "{m}" with title "{t}"'],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        logger.debug("macOS notification skipped: %s", exc)
+
+
 class DesktopApp:
-    """Runs the local FastAPI engine, Windows tray icon, main window, and topbar capsule HUD."""
+    """Runs the local FastAPI engine, native desktop shell (Windows/macOS), tray/notifications, and topbar HUD."""
 
     def __init__(self, web_only: bool = False, start_minimized: bool = False) -> None:
         self.web_only = web_only
@@ -208,6 +232,9 @@ class DesktopApp:
         self._show_window()
 
     def _send_tray_toast(self, title: str, message: str) -> None:
+        if platform.system() == "Darwin":
+            _send_macos_notification(title, message)
+            return
         if self._tray is None:
             return
         try:
@@ -260,8 +287,9 @@ class DesktopApp:
         try:
             rx, _ry = self._hud_restored_pos
             dock_x = max(0, rx + (HUD_WIDTH - HUD_DOCK_W) // 2)
+            dock_y = 28 if platform.system() == "Darwin" else 0
             self._hud_window.resize(HUD_DOCK_W, HUD_DOCK_H)
-            self._hud_window.move(dock_x, 0)
+            self._hud_window.move(dock_x, dock_y)
             _apply_native_rounded_corners(self._hud_window, radius_css=3)
         except Exception:
             pass
@@ -272,7 +300,8 @@ class DesktopApp:
         self._hud_docked = False
         try:
             rx, ry = self._hud_restored_pos
-            self._hud_window.move(max(0, rx), max(4, ry))
+            min_y = 28 if platform.system() == "Darwin" else 4
+            self._hud_window.move(max(0, rx), max(min_y, ry))
             self._hud_window.resize(HUD_WIDTH, HUD_COLLAPSED_H)
             _apply_native_rounded_corners(self._hud_window, radius_css=18)
         except Exception:
@@ -360,21 +389,21 @@ class DesktopApp:
         event_key = "stall_detected" if getattr(snap, "trigger_reason", "stall") == "stall" else "shutdown_countdown"
         if ncfg.enabled and ncfg.windows_toast and event_key in (ncfg.events or []):
             return
-        if self._tray is not None:
+        if self._tray is not None or platform.system() == "Darwin":
             try:
                 reason = getattr(snap, "trigger_reason", "stall")
                 secs = getattr(snap, "countdown_remaining_seconds", 200)
                 if reason == "deadline":
                     dl = getattr(snap, "deadline_time", "")
-                    self._tray.notify(
-                        f"已到达最晚兜底时间 {dl}，将于 {secs} 秒后执行电源动作（打开窗口可取消）",
+                    self._send_tray_toast(
                         "AgentWatch · 兜底时间提醒",
+                        f"已到达最晚兜底时间 {dl}，将于 {secs} 秒后执行电源动作（打开窗口可取消）",
                     )
                 else:
                     names = "、".join(getattr(snap, "stalled_providers", []) or []) or "监控任务"
-                    self._tray.notify(
-                        f"检测到 {names} 疑似卡死，将于 {secs} 秒后自动关机（打开窗口可取消）",
+                    self._send_tray_toast(
                         "AgentWatch · 卡死关机预警",
+                        f"检测到 {names} 疑似卡死，将于 {secs} 秒后自动关机（打开窗口可取消）",
                     )
             except Exception:
                 pass
@@ -431,6 +460,22 @@ class DesktopApp:
         self._open_edge_app_fallback()
 
     def _open_edge_app_fallback(self) -> None:
+        if platform.system() == "Darwin":
+            mac_candidates = [
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            ]
+            for exe in mac_candidates:
+                if os.path.exists(exe):
+                    try:
+                        subprocess.Popen([exe, f"--app={self.url}", "--window-size=1180,780"])
+                        return
+                    except Exception:
+                        pass
+            webbrowser.open(self.url)
+            return
+
         candidates = [
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -497,6 +542,11 @@ class DesktopApp:
             asyncio.run_coroutine_threadsafe(self.runtime.scheduler.poll_quota_once(), self._server_loop)
 
     def _start_tray(self) -> None:
+        # On macOS, AppKit/Cocoa requires UI loops on the main thread (owned by pywebview).
+        # Skip background pystray on Darwin and rely on native Dock + Topbar Capsule HUD + Notification Center.
+        if platform.system() == "Darwin" or pystray is None:
+            logger.info("Skipping background pystray on %s (native Dock/HUD/Notification Center active)", platform.system())
+            return
         menu = pystray.Menu(
             pystray.MenuItem("打开 AgentWatch", lambda i, it: self._show_window(), default=True),
             pystray.MenuItem(
@@ -657,22 +707,24 @@ class DesktopApp:
                 background_color="#0f1013",
             )
             # Optional floating always-on-top ultra-slim topbar capsule + expandable dropdown card
-            hud_x, hud_y = 24, 4
+            is_mac = platform.system() == "Darwin"
+            default_hud_y = 28 if is_mac else 4
+            hud_x, hud_y = 24, default_hud_y
             screen_w, screen_h = 1536, 864
             try:
                 screens = webview.screens
                 if screens:
                     screen_w = max(640, int(screens[0].width))
                     screen_h = max(480, int(screens[0].height))
-                    # Sit cleanly in the top titlebar empty space, leaving ~176px on right for — □ ×
-                    hud_x = max(24, screen_w - HUD_WIDTH - 176)
-                    hud_y = 4
+                    # Sit cleanly in the top titlebar empty space (or just below macOS menu bar)
+                    hud_x = max(24, screen_w - HUD_WIDTH - (48 if is_mac else 176))
+                    hud_y = default_hud_y
             except Exception:
                 pass
             cfg_now = self.runtime.config_manager.config
             if cfg_now.hud_x is not None and cfg_now.hud_y is not None:
                 hud_x = max(0, min(max(0, screen_w - HUD_WIDTH), int(cfg_now.hud_x)))
-                hud_y = max(0, min(max(0, screen_h - HUD_COLLAPSED_H), int(cfg_now.hud_y)))
+                hud_y = max(default_hud_y if is_mac else 0, min(max(0, screen_h - HUD_COLLAPSED_H), int(cfg_now.hud_y)))
             self._hud_restored_pos = (hud_x, hud_y)
             self._hud_window = webview.create_window(
                 title="AgentWatch HUD",
@@ -698,7 +750,10 @@ class DesktopApp:
                 _apply_native_window_icon(self._window, self._accent_color()),
             )
             self._window.events.resized += lambda *_: _apply_native_rounded_corners(self._window, 12)
-            webview.start(gui="edgechromium")
+            if platform.system() == "Windows":
+                webview.start(gui="edgechromium")
+            else:
+                webview.start()
             logger.info("pywebview main loop exited")
         except Exception as exc:
             logger.exception("pywebview failed (%s), opening standalone Edge app window.", exc)

@@ -258,6 +258,7 @@
         <span class="wordmark">Agent<b>Watch</b></span>
       </div>
       <div class="hd-btns">
+        <button class="btn mono" id="langBtn" data-no-i18n="1" title="Switch to English / 切换语言" style="padding:0 6px;font-weight:700;">EN</button>
         <button class="btn" id="hudPinBtn" title="开关桌面顶栏超薄悬浮胶囊">顶栏胶囊</button>
         <button class="btn" id="openDeskBtn" title="打开 AgentWatch 桌面完整面板">完整窗口</button>
         <button class="btn" id="refreshBtn" title="立即刷新" style="padding:0 6px;">
@@ -319,6 +320,111 @@
 
   <script>
     let currentData = null;
+    let currentLang = 'zh';
+    const CJK_RE = /[\u4e00-\u9fff]/;
+    const PANEL_EXACT = {
+      '实时速率': 'LIVE SPEED', '同步中': 'Syncing', '空闲': 'Idle', '运行中': 'Running',
+      '疑似停滞': 'Stalled?', '停滞': 'Stalled', '思考中…': 'Thinking…', '官方异常': 'Outage',
+      '上游异常': 'Upstream Issue', '多工具实时监控': 'MULTI-AGENT MONITOR',
+      '配额池与预算预警': 'QUOTA POOLS & BUDGETS', '实时只读': 'Live Read-Only',
+      '跑完自动关机 & 卡死 200s 保护': 'AUTO-SHUTDOWN & 200S STALL GUARD',
+      '开关「跑完自动关机」': 'Toggle Auto-Shutdown Guard', '顶栏胶囊': 'HUD', '顶栏胶囊: 开': 'HUD: ON',
+      '完整窗口': 'Full App', '启动引擎': 'Start', '一键启动': 'Launch Now', '启动中...': 'Starting...',
+      '立即刷新': 'Refresh', '开关桌面顶栏超薄悬浮胶囊': 'Toggle Topbar Capsule HUD',
+      '打开 AgentWatch 桌面完整面板': 'Open AgentWatch Desktop App',
+      '今日 Token': 'Today Tokens', '今日估算花费': 'Today Est. Cost',
+      '活跃时长 · 消息数': 'Active · Messages', '暂无模型速率记录': 'No model speed data',
+      '暂无近期记录': 'No recent activity', '暂无记录': 'No activity', '刚刚': 'Just now',
+      '暂未检测到工具': 'No tools detected', '今日预算': 'Daily Budget', '本月预算': 'Monthly Budget',
+      '待配置额度源': 'Configure quota', '仅监控运行态': 'Activity Only',
+      '长时间无新输出': 'No new token output', '取消关机': 'Cancel Shutdown',
+      '守护引擎未启动（当前为侧边只读模式）': 'Desktop engine stopped (read-only mode)',
+      '桌面守护引擎未启动（仅实时只读监控）': 'Desktop engine stopped (read-only snapshot)',
+      '纯监控模式（开启右上角开关启用护航）': 'Monitor Only (toggle switch to arm)',
+      '纯监控模式': 'Monitor Only', '未配置': 'Not configured', '已防休眠': 'Keep-Awake',
+      'DeepSeek 官方余额': 'DeepSeek Official Balance', '本地日志自动解析（零消耗）': 'Local Rollout Logs',
+      '自动检测 (usage CLI)': 'Auto-Detect (usage CLI)', '全部平台已空闲': 'All agents idle',
+    };
+    const PANEL_REGEX = [
+      [/(\d+)\s*分钟前/g, '$1m ago'], [/(\d+)\s*小时前/g, '$1h ago'], [/(\d+)\s*天前/g, '$1d ago'],
+      [/(\d+)\s*\/\s*(\d+)\s*运行中/g, '$1 / $2 running'], [/(\d+)\s*运行中/g, '$1 running'],
+      [/(\d+)\s*子代理/g, '$1 subagents'], [/(\d+)\s*小时窗口/g, '$1h Window'],
+      [/7\s*天周额度/g, '7d Weekly'], [/最低剩\s*(\d+(?:\.\d+)?)%/g, 'Min $1% left'],
+      [/剩\s*(\d+(?:\.\d+)?)%/g, '$1% left'], [/偏快\s*\+(\d+)%/g, 'Fast +$1%'],
+      [/今日预算\s*(\d+)%/g, 'Daily Budget $1%'], [/继续等待\s*(\d+)m/g, 'Snooze $1m'],
+      [/时间节奏刻度：已过\s*(\d+(?:\.\d+)?)%/g, 'Time pacing: $1% elapsed'],
+      [/当前上下文窗口：/g, 'Context Window: '], [/缓存命中 · 省 /g, 'Cache Hit · Saved '],
+      [/按当前速率预计\s*(.+?)\s*后耗尽（早于重置）/g, 'Est. depleted in $1 (before reset)'],
+      [/按当前速率预计\s*(.+?)\s*后耗尽/g, 'Est. depleted in $1'],
+      [/按当前速率可撑\s*(.+?)\s*·\s*重置前充足/g, 'Lasts ~$1 · Safe before reset'],
+      [/近\s*(\d+)\s*轮缓存命中仅\s*(\d+)%，疑似缓存失效/g, 'Last $1 turns cache hit $2% — possible cache miss'],
+      [/剩余\s*(\$[0-9.]+)，已达预警线/g, '$1 left · alert threshold reached'],
+      [/剩余\s*(\$[0-9.]+)/g, '$1 left'], [/已超出\s*(\$[0-9.]+)/g, 'Exceeded by $1'],
+      [/已守护\s*(\d+)\s*个工具/g, 'Guarding $1 tools'],
+      [/空闲\s*(\d+)m\s*后(自动关机|自动休眠|桌面提醒)/g, (_, m, a) => `${a === '自动关机' ? 'Shut Down' : (a === '自动休眠' ? 'Sleep' : 'Alert')} after ${m}m idle`],
+      [/卡死\s*(\d+)m\s*弹窗\s*(\d+)s/g, 'Stall $1m → $2s'],
+      [/最晚\s*(\d{2}:\d{2})\s*兜底/g, 'Deadline $1'],
+      [/全部任务已结束，将于\s*(\d+)\s*秒后执行(.+)/g, 'All tasks done — $2 in $1s'],
+      [/检测到\s*(.+?)\s*疑似卡死，将于\s*(\d+)\s*秒后执行(.+)/g, 'Stall ($1) — $3 in $2s'],
+      [/已到达兜底时间\s*(\d{2}:\d{2})，将于\s*(\d+)\s*秒后执行(.+)/g, 'Deadline $1 — $3 in $2s'],
+      [/(\d{2}:\d{2})\s*后进入(.+?)倒计时/g, '$2 countdown in $1'],
+      [/暂缓关机（(.+?)）/g, 'Paused ($1)'], [/（演练模式）/g, ' (Dry-Run)'],
+      [/自动关机/g, 'Shut Down'], [/自动休眠/g, 'Sleep'], [/桌面提醒/g, 'Alert'],
+      [/已防休眠/g, 'Keep-Awake'],
+    ];
+    function trPanelEn(s) {
+      if (typeof s !== 'string' || !CJK_RE.test(s)) return s;
+      const t = s.trim();
+      if (Object.prototype.hasOwnProperty.call(PANEL_EXACT, t)) return s.replace(t, PANEL_EXACT[t]);
+      let out = t;
+      for (const [re, rep] of PANEL_REGEX) {
+        out = out.replace(re, rep);
+        if (!CJK_RE.test(out)) break;
+      }
+      return s.replace(t, out);
+    }
+    const pOrigText = new WeakMap();
+    const pOrigTitle = new WeakMap();
+    let pApplying = false;
+    function walkPanel(root, toEn) {
+      if (!root) return;
+      if (root.nodeType === 3) {
+        const pe = root.parentElement;
+        if (!pe || pe.tagName === 'SCRIPT' || pe.tagName === 'STYLE' || pe.closest('[data-no-i18n]')) return;
+        const cur = root.nodeValue || '';
+        if (toEn && CJK_RE.test(cur)) {
+          pOrigText.set(root, cur);
+          const n = trPanelEn(cur);
+          if (n !== cur) root.nodeValue = n;
+        } else if (!toEn && pOrigText.has(root)) {
+          root.nodeValue = pOrigText.get(root);
+        }
+        return;
+      }
+      if (root.nodeType !== 1 || root.tagName === 'SCRIPT' || root.tagName === 'STYLE' || root.hasAttribute('data-no-i18n')) return;
+      if (root.hasAttribute('title')) {
+        const curT = root.getAttribute('title') || '';
+        if (toEn && CJK_RE.test(curT)) {
+          pOrigTitle.set(root, curT);
+          const nt = trPanelEn(curT);
+          if (nt !== curT) root.setAttribute('title', nt);
+        } else if (!toEn && pOrigTitle.has(root)) {
+          root.setAttribute('title', pOrigTitle.get(root));
+        }
+      }
+      for (let i = 0; i < root.childNodes.length; i++) walkPanel(root.childNodes[i], toEn);
+    }
+    function applyPanelLang(lang) {
+      currentLang = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+      document.documentElement.lang = currentLang === 'en' ? 'en' : 'zh-CN';
+      const lb = document.getElementById('langBtn');
+      if (lb) {
+        lb.textContent = currentLang === 'en' ? '中文' : 'EN';
+        lb.title = currentLang === 'en' ? '切换为简体中文' : 'Switch to English';
+      }
+      pApplying = true;
+      try { walkPanel(document.body, currentLang === 'en'); } finally { pApplying = false; }
+    }
     const ACCENTS = {
       mint: { primary: '#5eead4', dim: 'rgba(94, 234, 212, 0.14)', border: 'rgba(94, 234, 212, 0.34)', rgb: '94,234,212' },
       glacier: { primary: '#60a5fa', dim: 'rgba(96, 165, 250, 0.15)', border: 'rgba(96, 165, 250, 0.36)', rgb: '96,165,250' },
@@ -384,6 +490,7 @@
       if (!d) return;
       currentData = d;
       if (d.accent_theme) applyAccent(d.accent_theme);
+      if (d.language) currentLang = String(d.language).toLowerCase().startsWith('en') ? 'en' : 'zh';
       const sp = d.speed || {};
       const sd = d.shutdown || {};
       const isRun = !!sp.is_running || (d.running_count || 0) > 0;
@@ -586,6 +693,7 @@
           sdBody.innerHTML = `<div class="q-sub" style="color:${sd.enabled ? 'var(--mint)' : 'var(--dim)'};">${sd.message || '纯监控模式（开启右上角开关启用护航）'}</div>`;
         }
       }
+      applyPanelLang(currentLang);
     }
 
     async function loadSnapshot() {
@@ -595,6 +703,13 @@
       } catch (_) {}
     }
 
+    document.getElementById('langBtn').addEventListener('click', async () => {
+      const next = currentLang === 'en' ? 'zh' : 'en';
+      applyPanelLang(next);
+      if (currentData && currentData.engine_running) {
+        await postAction('set_language', { language: next });
+      }
+    });
     document.getElementById('refreshBtn').addEventListener('click', async () => {
       const btn = document.getElementById('refreshBtn');
       btn.classList.add('spin');

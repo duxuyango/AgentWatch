@@ -248,6 +248,7 @@ class AppConfig(BaseModel):
     tray_icon_style: str = "brand"  # brand | gauge
     status_radar_enabled: bool = True
     accent_theme: str = "mint"  # mint | glacier | titanium | amber
+    language: str = "zh"  # zh | en
     hotkeys: HotkeyConfig = Field(default_factory=HotkeyConfig)
     low_quota_alert_percent: int = Field(default=15, ge=1, le=80)
     dsh_quota: DshQuotaConfig = Field(default_factory=DshQuotaConfig)

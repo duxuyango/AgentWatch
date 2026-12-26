@@ -382,6 +382,10 @@ class ShutdownGuard:
                     if elapsed >= self._active_countdown_seconds:
                         if self._effective_action_mode == "hibernate":
                             self._power.trigger_hibernate(dry_run=self._cfg.dry_run)
+                        elif self._effective_action_mode == "shutdown":
+                            exec_now = getattr(self._power, "execute_shutdown_now", None)
+                            if callable(exec_now):
+                                exec_now(dry_run=self._cfg.dry_run)
                         self._state = ShutdownState.EXECUTED
                         act_lbl = {"shutdown": "自动关机", "hibernate": "自动休眠", "notify": "桌面提醒"}.get(
                             self._effective_action_mode, "自动关机"

@@ -115,11 +115,32 @@ def ensure_brand_ico(ico_path: Path, accent_color: str = "#5eead4", force: bool 
     return ico_path
 
 
+def ensure_brand_icns(icns_path: Path, accent_color: str = "#5eead4", force: bool = False) -> Path:
+    """Generate a macOS .icns app icon (falls back to 512px PNG if ICNS encoder is unavailable)."""
+    icns_path.parent.mkdir(parents=True, exist_ok=True)
+    if icns_path.exists() and not force:
+        return icns_path
+    base = render_brand_icon(accent_color=accent_color, size=512)
+    try:
+        base.save(icns_path, format="ICNS")
+    except Exception:
+        base.save(icns_path, format="PNG")
+    return icns_path
+
+
 def _load_bold_font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     for candidate in (
+        # Windows
         "C:/Windows/Fonts/segoeuib.ttf",
         "C:/Windows/Fonts/consolab.ttf",
         "C:/Windows/Fonts/arialbd.ttf",
+        # macOS
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/Library/Fonts/Arial Bold.ttf",
+        # Linux / generic
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "segoeuib.ttf",
         "arialbd.ttf",
     ):

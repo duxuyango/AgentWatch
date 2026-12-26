@@ -100,17 +100,21 @@ def format_compact_statusline(snap: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
-def format_pretty_status(snap: dict[str, Any]) -> str:
+def format_pretty_status(snap: dict[str, Any], lang: str | None = None) -> str:
+    use_en = str(lang or snap.get("language") or "zh").strip().lower().startswith("en")
     lines: list[str] = []
     run_cnt = int(snap.get("running_count") or 0)
     tps = float(snap.get("total_tps") or (snap.get("speed") or {}).get("display_tps") or 0.0)
     ttft = int((snap.get("speed") or {}).get("latest_ttft_ms") or 0)
     sub_cnt = int((snap.get("speed") or {}).get("active_subagents") or 0)
-    header = f"AgentWatch  |  运行中: {run_cnt}  |  速率: {tps:.1f} tok/s"
+    if use_en:
+        header = f"AgentWatch  |  Running: {run_cnt}  |  Speed: {tps:.1f} tok/s"
+    else:
+        header = f"AgentWatch  |  运行中: {run_cnt}  |  速率: {tps:.1f} tok/s"
     if ttft > 0:
         header += f"  |  TTFT: {ttft / 1000:.1f}s" if ttft >= 1000 else f"  |  TTFT: {ttft}ms"
     if sub_cnt > 0:
-        header += f"  |  子代理: {sub_cnt}"
+        header += f"  |  Subagents: {sub_cnt}" if use_en else f"  |  子代理: {sub_cnt}"
     lines.append(header)
     lines.append("-" * 64)
 
@@ -132,26 +136,53 @@ def format_pretty_status(snap: dict[str, Any]) -> str:
         lines.append(f"  {name:<13} {st:<8} {float(t.get('live_tps') or 0):5.1f} t/s  {ctx_s:<10}{q_str}")
 
     lines.append("-" * 64)
-    lines.append(
-        f"  今日用量: {_fmt_tok(snap.get('today_tokens') or 0)} tokens  "
-        f"花费: ${float(snap.get('today_cost') or 0.0):.4f}  "
-        f"缓存命中: {float(snap.get('cache_hit_rate') or 0.0):.1f}%"
-    )
     sd = snap.get("shutdown") or {}
-    lines.append(f"  自动关机: {sd.get('message') or ('已开启' if sd.get('enabled') else '纯监控模式')}")
+    if use_en:
+        lines.append(
+            f"  Today: {_fmt_tok(snap.get('today_tokens') or 0)} tokens  "
+            f"Cost: ${float(snap.get('today_cost') or 0.0):.4f}  "
+            f"Cache Hit: {float(snap.get('cache_hit_rate') or 0.0):.1f}%"
+        )
+        sd_state = str(sd.get("state") or "monitor_only")
+        if sd_state == "countdown":
+            sd_lbl = f"Countdown ({sd.get('countdown_remaining_seconds', 0)}s)"
+        elif sd_state == "armed":
+            sd_lbl = "Armed (Keep-Awake)"
+        elif sd_state == "debouncing":
+            sd_lbl = f"Idle Debounce ({sd.get('debounce_remaining_seconds', 0)}s)"
+        elif sd_state == "blocked":
+            sd_lbl = "Blocked (Fail-Safe)"
+        elif sd_state == "executed":
+            sd_lbl = "Executed"
+        else:
+            sd_lbl = "Monitor Only"
+        lines.append(f"  Auto-Shutdown: {sd_lbl}")
+    else:
+        lines.append(
+            f"  今日用量: {_fmt_tok(snap.get('today_tokens') or 0)} tokens  "
+            f"花费: ${float(snap.get('today_cost') or 0.0):.4f}  "
+            f"缓存命中: {float(snap.get('cache_hit_rate') or 0.0):.1f}%"
+        )
+        lines.append(f"  自动关机: {sd.get('message') or ('已开启' if sd.get('enabled') else '纯监控模式')}")
     return "\n".join(lines)
 
 
-def run_cli_status(compact: bool = False, as_json: bool = False, live: bool = False) -> int:
+def run_cli_status(
+    compact: bool = False,
+    as_json: bool = False,
+    live: bool = False,
+    lang: str | None = None,
+) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     snap = load_status_snapshot(live=live)
+    eff_lang = lang or snap.get("language") or ConfigManager().config.language
     if as_json:
         sys.stdout.write(json.dumps(snap, ensure_ascii=False, indent=2) + "\n")
     elif compact:
         sys.stdout.write(format_compact_statusline(snap) + "\n")
     else:
-        sys.stdout.write(format_pretty_status(snap) + "\n")
+        sys.stdout.write(format_pretty_status(snap, lang=eff_lang) + "\n")
     return 0
 
 

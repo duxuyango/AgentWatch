@@ -1717,6 +1717,7 @@
         </div>
 
         <div class="topbar-right">
+          <button class="top-icon-btn mono" id="langToggleBtn" data-no-i18n="1" title="Switch to English / 切换语言" style="min-width:34px;justify-content:center;font-weight:700;">EN</button>
           <button class="top-icon-btn" id="cmdPaletteBtn" title="快捷命令面板 (Ctrl+K)">
             <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
@@ -2188,6 +2189,7 @@
   <!-- Shared Floating Tooltip -->
   <div class="float-tip" id="floatTip"></div>
 
+  <script src="/i18n.js"></script>
   <script>
     // ==================== Global State ====================
     const state = {
@@ -2208,6 +2210,7 @@
       sessQuery: '',
       insightsDays: 7,
       accentTheme: 'mint',
+      language: 'zh',
       cmdOpen: false,
       cmdIdx: 0,
       cmdItems: [],
@@ -2274,6 +2277,41 @@
       '7d': '7 天', '30d': '30 天', month: '本月', all: '全部',
     };
 
+    function updateLangButton() {
+      const btn = document.getElementById('langToggleBtn');
+      if (!btn) return;
+      const en = state.language === 'en';
+      btn.textContent = en ? '中文' : 'EN';
+      btn.title = en ? '切换为简体中文' : 'Switch to English';
+      document.title = en ? 'AgentWatch — AI Agent Monitor' : 'AgentWatch — AI 编程监控台';
+    }
+
+    function applyLanguage(lang, redraw = true) {
+      const next = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+      state.language = next;
+      if (window.AWI18N) window.AWI18N.applyLang(next);
+      updateLangButton();
+      if (redraw && state.data) {
+        renderAll();
+        if (document.getElementById('shareCardModal')?.classList.contains('open')) {
+          renderSharePoster(shareOverviewCache || state.data.overview);
+        }
+      }
+    }
+
+    async function setLanguage(lang) {
+      const next = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+      if (state.data?.config) state.data.config.language = next;
+      applyLanguage(next, true);
+      try {
+        await fetch('/api/v1/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ language: next }),
+        });
+      } catch (_) {}
+    }
+
     // ==================== Formatting & Icons ====================
     function fmtTok(n) {
       const v = Number(n || 0);
@@ -2283,6 +2321,7 @@
       return String(Math.round(v));
     }
     function fmtTokCN(n) {
+      if (window.AWI18N) return window.AWI18N.fmtTokVerbose(n);
       const v = Number(n || 0);
       if (v <= 0) return '0 个 Token';
       if (v >= 1e8) return (v / 1e8).toFixed(2).replace(/\.00$/, '') + '亿 个 Token';
@@ -2301,6 +2340,7 @@
       return r ? `${h}h ${r}m` : `${h}h`;
     }
     function fmtAgo(ts) {
+      if (window.AWI18N) return window.AWI18N.fmtAgo(ts, false);
       if (!ts) return '暂无记录';
       const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
       if (d < 60) return '刚刚';
@@ -2354,6 +2394,17 @@
       });
       const res = await fetch('/api/v1/bootstrap?' + qs.toString());
       state.data = await res.json();
+      if (state.data?.platform === 'darwin') {
+        const cb = document.getElementById('closeBtn');
+        if (cb) cb.title = '关闭窗口';
+        const kb = document.getElementById('cmdPaletteBtn');
+        if (kb) kb.title = '快捷命令面板 (⌘K)';
+      }
+      if (state.data?.config?.language) {
+        applyLanguage(state.data.config.language, false);
+      } else {
+        updateLangButton();
+      }
       renderAll();
     }
 
@@ -2391,7 +2442,12 @@
         });
         const res = await fetch('/api/v1/refresh?' + qs.toString(), { method: 'POST' });
         state.data = await res.json();
-        renderAll();
+        if (state.data?.config?.language) {
+        applyLanguage(state.data.config.language, false);
+      } else {
+        updateLangButton();
+      }
+      renderAll();
       } finally {
         setTimeout(() => btn.classList.remove('spin'), 350);
       }
@@ -2401,6 +2457,9 @@
     function renderAll() {
       if (!state.data) return;
       if (state.data.config?.accent_theme) applyAccentTheme(state.data.config.accent_theme, false);
+      if (state.data.config?.language && state.data.config.language !== state.language) {
+        applyLanguage(state.data.config.language, false);
+      }
       renderTopSentence();
       renderSpeedCard();
       renderShutdownState(state.data.shutdown);
@@ -3045,7 +3104,13 @@
       if (!pts.length) {
         ctx.fillStyle = '#5b606e';
         ctx.textAlign = 'center';
-        ctx.fillText(isTps ? '正在采集实时 TPS（每 15 秒更新一次）...' : '暂无数据', padL + pW / 2, padT + pH / 2);
+        ctx.fillText(
+          isTps
+            ? (state.language === 'en' ? 'Sampling live TPS (updates every 15s)...' : '正在采集实时 TPS（每 15 秒更新一次）...')
+            : (state.language === 'en' ? 'No data yet' : '暂无数据'),
+          padL + pW / 2,
+          padT + pH / 2
+        );
         return;
       }
 
@@ -3444,6 +3509,7 @@
         { title: '切换到：总览视图', sub: '实时泳道、速率、用量与效率体检', tag: '导航', run: () => document.querySelector('.rail-btn[data-view="overview"]').click() },
         { title: '切换到：趋势与明细', sub: '柱状图、K 线与每日明细导出', tag: '导航', run: () => document.querySelector('.rail-btn[data-view="trends"]').click() },
         { title: '切换到：会话记录', sub: '搜索、下钻或配置单会话盯防/排除', tag: '导航', run: () => document.querySelector('.rail-btn[data-view="sessions"]').click() },
+        { title: '切换界面语言（中文 / English）', sub: '即时同步至主界面、顶栏悬浮胶囊与侧边栏插件', tag: '语言', run: () => setLanguage(state.language === 'en' ? 'zh' : 'en') },
         { title: '导出账单报表 (CSV)', sub: 'Excel 可直接打开的 UTF-8 账单明细', tag: '导出', run: () => downloadExport('csv') },
       ];
       Object.values(ACCENT_THEMES).forEach(t => {
@@ -3485,7 +3551,11 @@
       const q = (cmdInput.value || '').trim().toLowerCase();
       const all = buildCmdCatalog();
       state.cmdItems = q
-        ? all.filter(it => `${it.title} ${it.sub} ${it.tag}`.toLowerCase().includes(q))
+        ? all.filter(it => {
+            const tr = window.AWI18N ? window.AWI18N.translateEn : (s => s);
+            const hay = `${it.title} ${it.sub} ${it.tag} ${tr(it.title)} ${tr(it.sub)} ${tr(it.tag)}`.toLowerCase();
+            return hay.includes(q);
+          })
         : all.slice(0, 12);
       if (state.cmdIdx >= state.cmdItems.length) state.cmdIdx = 0;
       if (!state.cmdItems.length) {
@@ -3696,24 +3766,38 @@
       ctx.fillStyle = '#f5f7fb';
       ctx.fillText(Math.round(Number(k.total_tokens || 0)).toLocaleString('en-US'), 54, 218);
 
+      const isEnPoster = state.language === 'en';
       ctx.font = '500 20px "Segoe UI", sans-serif';
       ctx.fillStyle = '#9aa0ae';
-      const subParts = [
-        `连续活跃 ${k.streak_days || 0} 天`,
-        `活跃时长 ${fmtMins(k.active_minutes || 0)}`,
-        `${k.message_count || 0} 条消息`,
-      ];
-      if (!hideCost) subParts.push(`预估花费 ${fmtCost(k.total_cost)}`);
+      const subParts = isEnPoster
+        ? [
+            `${k.streak_days || 0}d streak`,
+            `Active ${fmtMins(k.active_minutes || 0)}`,
+            `${k.message_count || 0} msgs`,
+          ]
+        : [
+            `连续活跃 ${k.streak_days || 0} 天`,
+            `活跃时长 ${fmtMins(k.active_minutes || 0)}`,
+            `${k.message_count || 0} 条消息`,
+          ];
+      if (!hideCost) subParts.push(isEnPoster ? `Est. ${fmtCost(k.total_cost)}` : `预估花费 ${fmtCost(k.total_cost)}`);
       ctx.fillText(subParts.join('   ·   '), 56, 258);
 
       // 4 Glass KPI Cards
       const ttftTxt = fmtTtft(sp.latest_ttft_ms) || '—';
-      const cards = [
-        { k: '缓存命中率', v: `${Number(k.cache_hit_rate || 0).toFixed(1)}%`, s: hideCost ? '极速上下文复用' : `缓存节省 ${fmtCost(k.cache_savings)}`, accent: true },
-        { k: '主力模型', v: (k.top_model || '—').slice(0, 18), s: `峰值单日 ${fmtTok(k.peak_day_tokens)}`, accent: false },
-        { k: '峰值输出速率', v: `${Number(sp.peak_tps || sp.display_tps || 0).toFixed(1)} tok/s`, s: `首字延迟 TTFT ${ttftTxt}`, accent: false },
-        { k: '活跃工具', v: `${byTool.length || (state.data?.providers || []).length} 个`, s: byTool.slice(0, 2).map(t => `${t.name} ${t.percent}%`).join(' · ') || '多端协同监控', accent: false },
-      ];
+      const cards = isEnPoster
+        ? [
+            { k: 'CACHE HIT RATE', v: `${Number(k.cache_hit_rate || 0).toFixed(1)}%`, s: hideCost ? 'Fast context reuse' : `Cache saved ${fmtCost(k.cache_savings)}`, accent: true },
+            { k: 'TOP MODEL', v: (k.top_model || '—').slice(0, 18), s: `Peak day ${fmtTok(k.peak_day_tokens)}`, accent: false },
+            { k: 'PEAK SPEED', v: `${Number(sp.peak_tps || sp.display_tps || 0).toFixed(1)} tok/s`, s: `TTFT ${ttftTxt}`, accent: false },
+            { k: 'ACTIVE AGENTS', v: `${byTool.length || (state.data?.providers || []).length}`, s: byTool.slice(0, 2).map(t => `${t.name} ${t.percent}%`).join(' · ') || 'Multi-agent monitor', accent: false },
+          ]
+        : [
+            { k: '缓存命中率', v: `${Number(k.cache_hit_rate || 0).toFixed(1)}%`, s: hideCost ? '极速上下文复用' : `缓存节省 ${fmtCost(k.cache_savings)}`, accent: true },
+            { k: '主力模型', v: (k.top_model || '—').slice(0, 18), s: `峰值单日 ${fmtTok(k.peak_day_tokens)}`, accent: false },
+            { k: '峰值输出速率', v: `${Number(sp.peak_tps || sp.display_tps || 0).toFixed(1)} tok/s`, s: `首字延迟 TTFT ${ttftTxt}`, accent: false },
+            { k: '活跃工具', v: `${byTool.length || (state.data?.providers || []).length} 个`, s: byTool.slice(0, 2).map(t => `${t.name} ${t.percent}%`).join(' · ') || '多端协同监控', accent: false },
+          ];
       const cw = 260, ch = 122, gap = 17, startY = 294;
       cards.forEach((c, i) => {
         const cx = 54 + i * (cw + gap);
@@ -3747,11 +3831,11 @@
 
       ctx.font = '600 13px "Segoe UI", sans-serif';
       ctx.fillStyle = '#8a8f9c';
-      ctx.fillText(`${hm.year || new Date().getFullYear()} 年活跃热力图`, 76, 472);
+      ctx.fillText(isEnPoster ? `${hm.year || new Date().getFullYear()} ACTIVITY HEATMAP` : `${hm.year || new Date().getFullYear()} 年活跃热力图`, 76, 472);
       ctx.textAlign = 'right';
       ctx.font = '600 13px Consolas, monospace';
       ctx.fillStyle = th.primary;
-      ctx.fillText(`全年累计 ${fmtTok(hm.total_tokens || k.total_tokens)} tokens`, W - 76, 472);
+      ctx.fillText(isEnPoster ? `YEAR TOTAL ${fmtTok(hm.total_tokens || k.total_tokens)} tokens` : `全年累计 ${fmtTok(hm.total_tokens || k.total_tokens)} tokens`, W - 76, 472);
       ctx.textAlign = 'left';
 
       const cells = (hm.cells || []).filter(c => c.in_range);
@@ -4386,6 +4470,7 @@
           </div>`).join('');
       };
 
+      const isMac = (state.data?.platform || '') === 'darwin';
       const gearIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>`;
       openSheet(gearIcon, '偏好设置', `
         <div class="soft-box">
@@ -4486,13 +4571,13 @@
         </div>
 
         <div class="soft-box">
-          <div class="soft-box-title">手机端推送与 Windows 通知</div>
+          <div class="soft-box-title">${isMac ? '手机端推送与 macOS 通知' : '手机端推送与 Windows 通知'}</div>
           <div class="kv-row">
             <span>启用告警自动推送</span>
             <button class="switch" id="setNotifySw" data-on="${nt.enabled ? 'true' : 'false'}"></button>
           </div>
           <div class="kv-row">
-            <span>Windows 原生桌面通知</span>
+            <span>${isMac ? 'macOS 原生通知中心' : 'Windows 原生桌面通知'}</span>
             <button class="switch" id="setToastSw" data-on="${nt.windows_toast !== false ? 'true' : 'false'}"></button>
           </div>
           <div class="f-field">
@@ -4589,6 +4674,13 @@
 
         <div class="soft-box">
           <div class="soft-box-title">桌面体验、信号配色与全局热键</div>
+          <div class="kv-row">
+            <span>界面语言</span>
+            <select class="f-select" id="setLangSel" data-no-i18n="1">
+              <option value="zh" ${(cfg.language || state.language || 'zh') !== 'en' ? 'selected' : ''}>简体中文</option>
+              <option value="en" ${(cfg.language || state.language || 'zh') === 'en' ? 'selected' : ''}>English</option>
+            </select>
+          </div>
           <div class="f-field">
             <label>信号强调色（主窗、顶栏胶囊、侧边栏与托盘同步）</label>
             <div class="theme-swatches" id="themeSwatches">
@@ -4608,7 +4700,7 @@
             <span>顶栏胶囊贴顶自动隐藏（鼠标碰顶滑出）</span>
             <button class="switch" id="setHudDockSw" data-on="${cfg.hud_auto_dock ? 'true' : 'false'}"></button>
           </div>
-          <div class="kv-row">
+          <div class="kv-row ${isMac ? 'hidden' : ''}">
             <span>托盘图标样式</span>
             <select class="f-select" id="setTrayStyle">
               <option value="brand" ${(cfg.tray_icon_style || 'brand') === 'brand' ? 'selected' : ''}>03 双契品牌图标</option>
@@ -4620,32 +4712,33 @@
             <button class="switch" id="setRadarSw" data-on="${cfg.status_radar_enabled !== false ? 'true' : 'false'}"></button>
           </div>
           <div class="kv-row">
-            <span>随 Windows 开机自启（无需管理员）</span>
+            <span>${isMac ? '随 macOS 开机自启（LaunchAgent，免管理员）' : '随 Windows 开机自启（无需管理员）'}</span>
             <button class="switch" id="setStartupSw" data-on="${cfg.launch_at_startup ? 'true' : 'false'}"></button>
           </div>
           <div class="kv-row">
-            <span>开机自启时静默驻留系统托盘</span>
+            <span>${isMac ? '开机自启时静默后台启动' : '开机自启时静默驻留系统托盘'}</span>
             <button class="switch" id="setStartMinSw" data-on="${cfg.start_minimized_to_tray !== false ? 'true' : 'false'}"></button>
           </div>
-          <div class="kv-row">
+          <div class="kv-row ${isMac ? 'hidden' : ''}">
             <span>关闭窗口时缩回系统托盘</span>
             <button class="switch" id="setMinTraySw" data-on="${cfg.minimize_to_tray !== false ? 'true' : 'false'}"></button>
           </div>
           <div class="alert-divider"></div>
           <div class="f-field">
-            <label>定制 03 双契图标快捷方式（免找 start.bat）</label>
+            <label>${isMac ? '定制 03 双契原生应用图标 (.app，免找 start.sh)' : '定制 03 双契图标快捷方式（免找 start.bat）'}</label>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
-              <button class="top-icon-btn" type="button" data-shortcut="desktop" style="height:28px;justify-content:center;">${scStatus.desktop_exists ? '更新桌面快捷方式' : '创建桌面快捷方式'}</button>
-              <button class="top-icon-btn" type="button" data-shortcut="start_menu" style="height:28px;justify-content:center;">${scStatus.start_menu_exists ? '更新开始菜单图标' : '固定到开始菜单'}</button>
+              <button class="top-icon-btn" type="button" data-shortcut="desktop" style="height:28px;justify-content:center;">${isMac ? (scStatus.desktop_exists ? '更新桌面 .app' : '创建桌面 .app') : (scStatus.desktop_exists ? '更新桌面快捷方式' : '创建桌面快捷方式')}</button>
+              <button class="top-icon-btn" type="button" data-shortcut="start_menu" style="height:28px;justify-content:center;">${isMac ? (scStatus.start_menu_exists ? '更新应用程序图标' : '安装到应用程序') : (scStatus.start_menu_exists ? '更新开始菜单图标' : '固定到开始菜单')}</button>
             </div>
             <div class="test-notify-res hidden" id="shortcutRes"></div>
           </div>
           <div class="alert-divider"></div>
-          <div class="kv-row">
+          ${isMac ? `<div style="font-size:11.5px;color:var(--text-muted);">macOS 可通过顶栏悬浮胶囊与 Antigravity 侧边栏快速切换；系统级全局热键目前仅支持 Windows。</div>` : ''}
+          <div class="kv-row ${isMac ? 'hidden' : ''}">
             <span>启用 Windows 全局快捷键</span>
             <button class="switch" id="setHkSw" data-on="${hk.enabled !== false ? 'true' : 'false'}"></button>
           </div>
-          <div id="hkFields" class="${hk.enabled !== false ? '' : 'hidden'}" style="display:flex;flex-direction:column;gap:7px;">
+          <div id="hkFields" class="${!isMac && hk.enabled !== false ? '' : 'hidden'}" style="display:flex;flex-direction:column;gap:7px;">
             <div class="kv-row"><span>呼出 / 隐藏主窗口</span><input class="f-input mono" type="text" id="setHkWin" style="width:132px;text-align:center;" value="${hk.toggle_window || 'Ctrl+Shift+A'}" /></div>
             <div class="kv-row"><span>开关顶栏悬浮胶囊</span><input class="f-input mono" type="text" id="setHkHud" style="width:132px;text-align:center;" value="${hk.toggle_hud || 'Ctrl+Shift+H'}" /></div>
             <div class="kv-row"><span>开关跑完自动关机</span><input class="f-input mono" type="text" id="setHkSd" style="width:132px;text-align:center;" value="${hk.toggle_shutdown || 'Ctrl+Shift+P'}" /></div>
@@ -4798,7 +4891,12 @@
           const out = await r.json();
           if (out.ok && out.bootstrap) {
             state.data = out.bootstrap;
-            renderAll();
+            if (state.data?.config?.language) {
+        applyLanguage(state.data.config.language, false);
+      } else {
+        updateLangButton();
+      }
+      renderAll();
             box.className = 'test-notify-res ok';
             box.textContent = (out.message || '恢复成功') + '（已实时加载）';
           } else {
@@ -4913,6 +5011,7 @@
           tray_icon_style: document.getElementById('setTrayStyle').value || 'brand',
           status_radar_enabled: radarSw.dataset.on === 'true',
           accent_theme: pickedTheme,
+          language: document.getElementById('setLangSel')?.value || state.language || 'zh',
           hotkeys: {
             enabled: hkSw.dataset.on === 'true',
             toggle_window: document.getElementById('setHkWin').value.trim() || 'Ctrl+Shift+A',
@@ -4976,10 +5075,14 @@
         state.data.shutdown = out.shutdown;
         state.data.quotas = out.quotas;
         if (out.budget) state.data.budget = out.budget;
-        renderTopSentence();
-        renderShutdownState(out.shutdown);
-        renderLanes();
-        renderUsageAndRightStack();
+        if (out.config?.language && out.config.language !== state.language) {
+          applyLanguage(out.config.language, true);
+        } else {
+          renderTopSentence();
+          renderShutdownState(out.shutdown);
+          renderLanes();
+          renderUsageAndRightStack();
+        }
         closeSheet();
       });
     }
@@ -5044,7 +5147,12 @@
             body: JSON.stringify({ enabled_providers: next }),
           });
           state.data = await res.json();
-          renderAll();
+          if (state.data?.config?.language) {
+        applyLanguage(state.data.config.language, false);
+      } else {
+        updateLangButton();
+      }
+      renderAll();
           renderDetectModalBody();
         });
       });
@@ -5088,6 +5196,9 @@
     document.getElementById('ribbonSettingBtn').addEventListener('click', openSettingsSheet);
     document.getElementById('budgetTopPill').addEventListener('click', openSettingsSheet);
     document.getElementById('openBudgetSetBtn').addEventListener('click', openSettingsSheet);
+    document.getElementById('langToggleBtn').addEventListener('click', () => {
+      setLanguage(state.language === 'en' ? 'zh' : 'en');
+    });
     document.getElementById('cmdPaletteBtn').addEventListener('click', openCmdPalette);
     document.getElementById('reportsBtn').addEventListener('click', openReportsSheet);
     document.getElementById('shareCardBtn').addEventListener('click', openShareCardModal);
@@ -5276,6 +5387,10 @@
             renderQuotaAlerts();
           } else if (msg.type === 'config_updated') {
             if (msg.data?.accent_theme) applyAccentTheme(msg.data.accent_theme);
+            if (msg.data?.language && msg.data.language !== state.language) {
+              if (state.data?.config) state.data.config.language = msg.data.language;
+              applyLanguage(msg.data.language, true);
+            }
           }
         } catch (_) {}
       };

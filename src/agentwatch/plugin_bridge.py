@@ -186,6 +186,7 @@ async def build_standalone_snapshot() -> dict[str, Any]:
             for t in tools_summary
         ),
         "accent_theme": cfg.accent_theme,
+        "language": cfg.language,
         "mini_hud_enabled": bool(cfg.mini_hud_enabled),
         "tools": tools_summary,
         "shutdown": sd.model_dump(),

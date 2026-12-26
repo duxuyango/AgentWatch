@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import platform
+import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -177,6 +178,7 @@ class AgentWatchRuntime:
             "provider_service_status": self.status_radar.provider_status_map(),
             "degraded_services": self.status_radar.degraded_list(),
             "config": self.config_manager.config.model_dump(),
+            "platform": platform.system().lower(),
             "startup_registered": get_startup_enabled(),
             "loaded_external_plugins": self.registry.loaded_external_files,
             "last_activity_poll": self.scheduler.last_activity_poll,
@@ -198,7 +200,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 await rt.scheduler.stop()
             rt.power.set_keep_awake(False)
 
-    app = FastAPI(title="AgentWatch", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AgentWatch", version="1.1.0", lifespan=lifespan)
     app.state.runtime = rt
 
     @app.get("/")
@@ -208,6 +210,10 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
     @app.get("/hud")
     async def mini_hud():
         return FileResponse(STATIC_DIR / "hud.html")
+
+    @app.get("/i18n.js")
+    async def i18n_js():
+        return FileResponse(STATIC_DIR / "i18n.js", media_type="application/javascript")
 
     @app.get("/api/v1/bootstrap")
     async def bootstrap(
@@ -491,6 +497,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 for t in tools_summary
             ),
             "accent_theme": rt.config_manager.config.accent_theme,
+            "language": rt.config_manager.config.language,
             "mini_hud_enabled": bool(rt.config_manager.config.mini_hud_enabled),
             "hud_auto_dock": bool(rt.config_manager.config.hud_auto_dock),
             "service_statuses": rt.status_radar.statuses,
@@ -653,8 +660,13 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
             return JSONResponse({"ok": False, "error": "Unsupported target"}, status_code=400)
 
         try:
-            if platform.system() == "Windows" and hasattr(os, "startfile"):
+            sys_name = platform.system()
+            if sys_name == "Windows" and hasattr(os, "startfile"):
                 os.startfile(str(p))  # type: ignore[attr-defined]
+            elif sys_name == "Darwin":
+                subprocess.Popen(["open", str(p)])
+            elif sys_name == "Linux":
+                subprocess.Popen(["xdg-open", str(p)])
             return {"ok": True, "path": str(p)}
         except Exception as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
@@ -749,7 +761,13 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 except Exception:
                     pass
         rt.ledger.record_guard_event("backup_restored", "已从备份恢复", res["message"], level="info")
-        await rt.event_bus.publish("config_updated", {"accent_theme": rt.config_manager.config.accent_theme})
+        await rt.event_bus.publish(
+            "config_updated",
+            {
+                "accent_theme": rt.config_manager.config.accent_theme,
+                "language": rt.config_manager.config.language,
+            },
+        )
         return {**res, "bootstrap": rt.build_bootstrap()}
 
     @app.get("/api/v1/system/shortcut")
@@ -775,6 +793,9 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
 
     @app.put("/api/v1/config")
     async def update_config(patch: dict[str, Any]):
+        if "language" in patch:
+            patch = dict(patch)
+            patch["language"] = "en" if str(patch["language"] or "").strip().lower().startswith("en") else "zh"
         was_enabled = rt.guard.snapshot().enabled
         new_cfg = rt.config_manager.update(patch)
         shutdown_cfg = new_cfg.shutdown.model_copy(deep=True)
@@ -808,13 +829,6 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                     cb()
                 except Exception:
                     pass
-            await rt.event_bus.publish(
-                "config_updated",
-                {
-                    "accent_theme": new_cfg.accent_theme,
-                    "hud_auto_dock": new_cfg.hud_auto_dock,
-                },
-            )
 
         if "hud_auto_dock" in patch:
             cb = rt.window_callbacks.get("hud_dock_sync")
@@ -823,11 +837,14 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                     cb()
                 except Exception:
                     pass
+
+        if any(k in patch for k in ("accent_theme", "tray_icon_style", "hud_auto_dock", "language")):
             await rt.event_bus.publish(
                 "config_updated",
                 {
                     "accent_theme": new_cfg.accent_theme,
                     "hud_auto_dock": new_cfg.hud_auto_dock,
+                    "language": new_cfg.language,
                 },
             )
 

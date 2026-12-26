@@ -38,5 +38,41 @@ jobs:
       - name: Verify Frontend & Antigravity Plugin JS Syntax
         shell: pwsh
         run: |
+          node --check src/agentwatch/server/static/i18n.js
+          node --check integrations/antigravity-plugin/sidecars/panel/main.mjs
+          node -e "const fs=require('fs'); for (const p of ['src/agentwatch/server/static/index.html','src/agentwatch/server/static/hud.html','integrations/antigravity-plugin/sidecars/panel/index.html']) { const html=fs.readFileSync(p,'utf8'); const m=html.match(/<script>([\s\S]*?)<\/script>/); if(!m) throw new Error('Missing script in '+p); new Function(m[1]); console.log('JS OK:', p); }"
+
+  test-macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        python-version: [ "3.11", "3.12", "3.13" ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run pytest test suite
+        run: pytest -v
+
+      - name: Verify Shell Scripts & JS Syntax
+        run: |
+          bash -n setup.sh start.sh start_dev.sh aw.sh install-antigravity-plugin.sh
+          node --check src/agentwatch/server/static/i18n.js
           node --check integrations/antigravity-plugin/sidecars/panel/main.mjs
           node -e "const fs=require('fs'); for (const p of ['src/agentwatch/server/static/index.html','src/agentwatch/server/static/hud.html','integrations/antigravity-plugin/sidecars/panel/index.html']) { const html=fs.readFileSync(p,'utf8'); const m=html.match(/<script>([\s\S]*?)<\/script>/); if(!m) throw new Error('Missing script in '+p); new Function(m[1]); console.log('JS OK:', p); }"

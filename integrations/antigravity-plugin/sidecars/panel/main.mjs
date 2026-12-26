@@ -1,7 +1,7 @@
 /**
  * AgentWatch official Antigravity sidecar panel.
  *
- * Strictly read-only & loopback-only:
+ * Cross-platform (Windows / macOS / Linux), strictly read-only & loopback-only:
  * - Proxies live telemetry & controls to the local AgentWatch engine (http://127.0.0.1:<port>) when running.
  * - Falls back cleanly to `python -m agentwatch.plugin_bridge` read-only snapshot if the desktop app is stopped,
  *   so Antigravity, Codex, and DSH metrics are always visible inside the Antigravity sidebar.
@@ -10,11 +10,14 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const IS_WIN = process.platform === 'win32';
+
 function resolveAgentWatchRoot() {
   if (process.env.AGENTWATCH_ROOT) return process.env.AGENTWATCH_ROOT;
   const markerFile = path.join(__dirname, '..', '..', 'agentwatch_root.txt');
@@ -26,11 +29,32 @@ function resolveAgentWatchRoot() {
   } catch (_) {}
   const bundledRoot = path.resolve(__dirname, '..', '..', '..', '..');
   if (existsSync(path.join(bundledRoot, 'pyproject.toml'))) return bundledRoot;
-  return 'D:\\AgentWatch';
+  return IS_WIN ? 'D:\\AgentWatch' : path.join(os.homedir(), 'AgentWatch');
 }
+
+function resolvePythonCandidates(root, preferWindowless = false) {
+  if (IS_WIN) {
+    const py = path.join(root, '.venv', 'Scripts', 'python.exe');
+    const pyw = path.join(root, '.venv', 'Scripts', 'pythonw.exe');
+    return preferWindowless ? [pyw, py] : [py, pyw];
+  }
+  return [
+    path.join(root, '.venv', 'bin', 'python'),
+    path.join(root, '.venv', 'bin', 'python3'),
+  ];
+}
+
+function findPythonExe(root, preferWindowless = false) {
+  const cands = resolvePythonCandidates(root, preferWindowless);
+  for (const c of cands) {
+    if (existsSync(c)) return c;
+  }
+  return cands[0];
+}
+
 const AGENTWATCH_ROOT = resolveAgentWatchRoot();
-const PYTHON_EXE = path.join(AGENTWATCH_ROOT, '.venv', 'Scripts', 'python.exe');
-const PYTHONW_EXE = path.join(AGENTWATCH_ROOT, '.venv', 'Scripts', 'pythonw.exe');
+const PYTHON_EXE = findPythonExe(AGENTWATCH_ROOT, false);
+const PYTHONW_EXE = findPythonExe(AGENTWATCH_ROOT, true);
 const CONFIG_YAML = path.join(AGENTWATCH_ROOT, 'data', 'config.yaml');
 
 const NO_STORE = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
@@ -94,51 +118,49 @@ function runBridgeSnapshot(force = false) {
   if (fallbackInflight) return fallbackInflight;
 
   fallbackInflight = new Promise((resolve) => {
-    if (!existsSync(PYTHON_EXE)) {
+    const pyExe = findPythonExe(AGENTWATCH_ROOT, false);
+    if (!existsSync(pyExe)) {
       resolve({
         engine_running: false,
-        error: `未找到 AgentWatch 环境 (${PYTHON_EXE})`,
+        error: `未找到 AgentWatch 环境 (${pyExe})`,
         tools: [],
         shutdown: { enabled: false, state: 'monitor_only', message: '未找到本地环境' },
       });
       return;
     }
-    execFile(
-      PYTHON_EXE,
-      ['-m', 'agentwatch.plugin_bridge'],
-      {
-        cwd: AGENTWATCH_ROOT,
-        timeout: 12000,
-        maxBuffer: 2 * 1024 * 1024,
-        windowsHide: true,
-        env: { ...process.env, PYTHONUTF8: '1' },
-      },
-      (err, stdout) => {
-        if (err || !stdout) {
-          resolve(
-            fallbackCache.data || {
-              engine_running: false,
-              error: err ? err.message : '快照读取失败',
-              tools: [],
-              shutdown: { enabled: false, state: 'monitor_only', message: '读取失败' },
-            }
-          );
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout.trim());
-          fallbackCache = { ts: Date.now(), data: parsed };
-          resolve(parsed);
-        } catch (parseErr) {
-          resolve({
+    const execOpts = {
+      cwd: AGENTWATCH_ROOT,
+      timeout: 12000,
+      maxBuffer: 2 * 1024 * 1024,
+      env: { ...process.env, PYTHONUTF8: '1' },
+    };
+    if (IS_WIN) execOpts.windowsHide = true;
+
+    execFile(pyExe, ['-m', 'agentwatch.plugin_bridge'], execOpts, (err, stdout) => {
+      if (err || !stdout) {
+        resolve(
+          fallbackCache.data || {
             engine_running: false,
-            error: `解析失败: ${parseErr.message}`,
+            error: err ? err.message : '快照读取失败',
             tools: [],
-            shutdown: { enabled: false, state: 'monitor_only', message: '解析失败' },
-          });
-        }
+            shutdown: { enabled: false, state: 'monitor_only', message: '读取失败' },
+          }
+        );
+        return;
       }
-    );
+      try {
+        const parsed = JSON.parse(stdout.trim());
+        fallbackCache = { ts: Date.now(), data: parsed };
+        resolve(parsed);
+      } catch (parseErr) {
+        resolve({
+          engine_running: false,
+          error: `解析失败: ${parseErr.message}`,
+          tools: [],
+          shutdown: { enabled: false, state: 'monitor_only', message: '解析失败' },
+        });
+      }
+    });
   }).finally(() => {
     fallbackInflight = null;
   });
@@ -160,12 +182,15 @@ async function launchDesktopEngine() {
     return { ok: false, error: `未找到 ${exe}` };
   }
   try {
-    const child = spawn(exe, ['-m', 'agentwatch', '--minimized'], {
+    const spawnOpts = {
       cwd: AGENTWATCH_ROOT,
       detached: true,
       stdio: 'ignore',
-      windowsHide: true,
-    });
+      env: { ...process.env, PYTHONUTF8: '1' },
+    };
+    if (IS_WIN) spawnOpts.windowsHide = true;
+
+    const child = spawn(exe, ['-m', 'agentwatch', '--minimized'], spawnOpts);
     child.unref();
   } catch (err) {
     return { ok: false, error: err.message };
@@ -233,6 +258,11 @@ app.api(
       }
       if (action === 'toggle_hud') {
         await fetchEngineJson('/api/v1/config', 'PUT', { mini_hud_enabled: !!payload.enabled });
+        return jsonResp({ ok: true, snapshot: await getSnapshot(false) });
+      }
+      if (action === 'set_language') {
+        const lang = String(payload.language || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+        await fetchEngineJson('/api/v1/config', 'PUT', { language: lang });
         return jsonResp({ ok: true, snapshot: await getSnapshot(false) });
       }
       if (action === 'focus_desktop') {

@@ -113,7 +113,7 @@ async def test_notifier_toast_webhook_and_cooldown():
     # First delivery succeeds via both toast + Bark, and never leaks secret key in summary
     ok1, msg1 = await disp.notify(cfg, "quota_warning", "额度预警", "剩 10%", dedupe_key="quota:codex:5h", now=1000.0)
     assert ok1 is True
-    assert "Windows 桌面通知" in msg1 and "Bark" in msg1
+    assert ("Windows 桌面通知" in msg1 or "macOS 桌面通知" in msg1 or "系统桌面通知" in msg1) and "Bark" in msg1
     assert "SUPER_SECRET_KEY" not in msg1
     assert len(toasts) == 1 and len(posts) == 1
 

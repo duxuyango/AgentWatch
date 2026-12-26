@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import platform
 import threading
 import time
 from typing import Any, Awaitable, Callable
@@ -190,14 +191,20 @@ class NotificationDispatcher:
         delivered_parts: list[str] = []
         error_parts: list[str] = []
 
-        # 1. Windows native tray notification
+        # 1. Native desktop notification (Windows tray toast / macOS Notification Center)
         toast_cb = self._toast_callback
         if cfg.windows_toast and toast_cb is not None:
             try:
                 toast_cb(title, message)
-                delivered_parts.append("Windows 桌面通知")
+                sys_name = platform.system()
+                if sys_name == "Darwin":
+                    delivered_parts.append("macOS 桌面通知")
+                elif sys_name == "Windows":
+                    delivered_parts.append("Windows 桌面通知")
+                else:
+                    delivered_parts.append("系统桌面通知")
             except Exception as exc:
-                logger.warning("Windows toast failed: %s", exc)
+                logger.warning("Desktop toast failed: %s", exc)
                 error_parts.append("桌面通知异常")
 
         # 2. Mobile / IM webhook push

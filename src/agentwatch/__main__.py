@@ -48,10 +48,11 @@ def main() -> None:
             sub_parser.add_argument("--compact", action="store_true", help="1-line terminal statusline output")
             sub_parser.add_argument("--json", action="store_true", dest="as_json", help="JSON snapshot output")
             sub_parser.add_argument("--live", action="store_true", help="Force fresh direct local probe")
+            sub_parser.add_argument("--lang", choices=["zh", "en"], default=None, help="Output language (zh / en)")
             sargs = sub_parser.parse_args(sys.argv[2:])
             from agentwatch.cli import run_cli_status
 
-            sys.exit(run_cli_status(compact=sargs.compact, as_json=sargs.as_json, live=sargs.live))
+            sys.exit(run_cli_status(compact=sargs.compact, as_json=sargs.as_json, live=sargs.live, lang=sargs.lang))
         else:
             sub_parser.add_argument("--hours", type=int, default=24, help="Lookback window in hours")
             sub_parser.add_argument("--push", action="store_true", help="Also push report to configured webhook")

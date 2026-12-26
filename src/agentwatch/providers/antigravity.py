@@ -164,7 +164,9 @@ class AntigravityProvider(BaseProvider):
     def _probe_activity_sync(self) -> ActivitySnapshot:
         now = time.time()
         summaries = self._read_summaries()
-        app_alive = is_process_running(["antigravity", "language_server_windows", "agy"])
+        app_alive = is_process_running(
+            ["antigravity", "language_server_windows", "language_server_macos", "language_server_linux", "agy"]
+        )
 
         active_tasks: list[TaskInfo] = []
         recent_tasks: list[TaskInfo] = []

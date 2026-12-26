@@ -406,6 +406,7 @@
     </div>
   </div>
 
+  <script src="/i18n.js"></script>
   <script>
     let lastData = null;
     let isExpanded = false;
@@ -446,6 +447,7 @@
       return v >= 10 ? '$' + v.toFixed(2) : '$' + v.toFixed(3);
     }
     function fmtAgo(ts) {
+      if (window.AWI18N) return window.AWI18N.fmtAgo(ts, true);
       if (!ts) return '暂无记录';
       const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
       if (d < 60) return '刚刚';
@@ -541,6 +543,9 @@
       if (!d) return;
       lastData = d;
       if (d.accent_theme) applyAccent(d.accent_theme);
+      if (d.language && window.AWI18N && window.AWI18N.lang !== d.language) {
+        window.AWI18N.applyLang(d.language);
+      }
       hudAutoDock = !!d.hud_auto_dock;
       if (!hudAutoDock && isDocked) setDocked(false);
       else if (hudAutoDock && !isExpanded && !isPinned && !isDocked) {
@@ -753,6 +758,7 @@
           const msg = JSON.parse(ev.data);
           if (msg.type === 'activity_updated' || msg.type === 'quota_updated' || msg.type === 'shutdown_tick' || msg.type === 'config_updated') {
             if (msg.type === 'config_updated' && msg.data?.accent_theme) applyAccent(msg.data.accent_theme);
+            if (msg.type === 'config_updated' && msg.data?.language && window.AWI18N) window.AWI18N.applyLang(msg.data.language);
             refreshHud();
           }
         } catch (_) {}

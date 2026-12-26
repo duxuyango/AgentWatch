@@ -28,6 +28,16 @@ def _default_signatures(home: Path | None = None, appdata: Path | None = None) -
     h = home or Path(os.environ.get("USERPROFILE") or Path.home())
     ad = appdata or Path(os.environ.get("APPDATA") or (h / "AppData" / "Roaming"))
     lad = Path(os.environ.get("LOCALAPPDATA") or (h / "AppData" / "Local"))
+    mac_app_support = h / "Library" / "Application Support"
+
+    cursor_dirs = [
+        h / ".cursor",
+        ad / "Cursor",
+        lad / "Programs" / "cursor",
+        mac_app_support / "Cursor",
+    ]
+    if home is None:
+        cursor_dirs.append(Path("/Applications/Cursor.app"))
 
     return [
         ToolSignature(
@@ -35,9 +45,15 @@ def _default_signatures(home: Path | None = None, appdata: Path | None = None) -
             display_name="Antigravity",
             color="#7aa2ff",
             capabilities=["运行态", "Token", "TPS", "额度扩展"],
-            dirs=[h / ".gemini" / "antigravity"],
+            dirs=[h / ".gemini" / "antigravity", mac_app_support / "Antigravity"],
             cli_commands=["agy"],
-            process_keywords=["antigravity", "language_server_windows", "agy"],
+            process_keywords=[
+                "antigravity",
+                "language_server_windows",
+                "language_server_macos",
+                "language_server_linux",
+                "agy",
+            ],
         ),
         ToolSignature(
             id="codex",
@@ -55,7 +71,7 @@ def _default_signatures(home: Path | None = None, appdata: Path | None = None) -
             capabilities=["运行态", "Token", "TPS", "自选额度"],
             dirs=[h / ".dsh"],
             cli_commands=["dsh"],
-            process_keywords=["@deepseek-ai/dsh", "dsh.exe"],
+            process_keywords=["@deepseek-ai/dsh", "dsh.exe", "dsh"],
         ),
         ToolSignature(
             id="claude_code",
@@ -64,7 +80,7 @@ def _default_signatures(home: Path | None = None, appdata: Path | None = None) -
             capabilities=["运行态", "Token"],
             dirs=[h / ".claude"],
             cli_commands=["claude"],
-            process_keywords=["claude.exe", "@anthropic-ai/claude-code"],
+            process_keywords=["claude.exe", "claude", "@anthropic-ai/claude-code"],
             claude_projects_dir=h / ".claude" / "projects",
         ),
         ToolSignature(
@@ -72,9 +88,9 @@ def _default_signatures(home: Path | None = None, appdata: Path | None = None) -
             display_name="Cursor",
             color="#c084fc",
             capabilities=["运行态", "Token"],
-            dirs=[h / ".cursor", ad / "Cursor", lad / "Programs" / "cursor"],
+            dirs=cursor_dirs,
             cli_commands=["cursor"],
-            process_keywords=["cursor.exe"],
+            process_keywords=["cursor.exe", "cursor"],
         ),
         ToolSignature(
             id="copilot",
@@ -83,16 +99,16 @@ def _default_signatures(home: Path | None = None, appdata: Path | None = None) -
             capabilities=["运行态", "Token"],
             dirs=[h / ".copilot"],
             cli_commands=["github-copilot-cli"],
-            process_keywords=["copilot.exe", "github-copilot-cli"],
+            process_keywords=["copilot.exe", "copilot", "github-copilot-cli"],
         ),
         ToolSignature(
             id="opencode",
             display_name="OpenCode",
             color="#f5b14c",
             capabilities=["运行态"],
-            dirs=[h / ".opencode", h / ".local" / "share" / "opencode"],
+            dirs=[h / ".opencode", h / ".local" / "share" / "opencode", mac_app_support / "opencode"],
             cli_commands=["opencode"],
-            process_keywords=["opencode.exe", "opencode-ai"],
+            process_keywords=["opencode.exe", "opencode", "opencode-ai"],
         ),
         ToolSignature(
             id="gemini_cli",
