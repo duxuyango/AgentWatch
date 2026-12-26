@@ -1,7 +1,24 @@
 import json
 import time
-from compression import zstd
 from pathlib import Path
+
+try:
+    from compression import zstd as _stdlib_zstd  # Python 3.14+
+except ImportError:
+    _stdlib_zstd = None
+
+try:
+    import zstandard as _zstandard  # Python 3.11-3.13
+except ImportError:
+    _zstandard = None
+
+
+def _compress_zstd(data: bytes) -> bytes:
+    if _stdlib_zstd is not None:
+        return _stdlib_zstd.compress(data)
+    if _zstandard is not None:
+        return _zstandard.ZstdCompressor().compress(data)
+    raise RuntimeError("zstd compression requires Python 3.14+ or zstandard")
 
 import pytest
 
@@ -69,7 +86,7 @@ async def test_dsh_zstd_parsing_and_running_detection(tmp_path: Path):
         }},
     ]
     zfile = sdir / "session.jsonl.zstd"
-    zfile.write_bytes(zstd.compress("\n".join(json.dumps(x) for x in lines).encode("utf-8")))
+    zfile.write_bytes(_compress_zstd("\n".join(json.dumps(x) for x in lines).encode("utf-8")))
 
     prov = DshProvider(base_dir=tmp_path)
     events = await prov.collect_usage_events()

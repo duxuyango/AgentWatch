@@ -75,7 +75,7 @@ def project_name_from_path(raw: str) -> str:
         if len(s) >= 3 and s[0] == "/" and s[2] == ":":
             s = s[1:]
     try:
-        name = Path(s).name
+        name = Path(s.replace("\\", "/")).name
         return name or s
     except Exception:
         return s
