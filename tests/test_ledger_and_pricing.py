@@ -92,7 +92,10 @@ def test_ledger_overview_attribution_and_trends(tmp_path: Path):
 
     # Codex-style full-year heatmap + day detail + provider detail
     hm = ledger.get_year_heatmap(year=now.year)
-    assert hm["total_tokens"] == 6_031_500
+    expected_year_tokens = 6_031_500 if yesterday.year == now.year else 5_031_500
+    assert hm["total_tokens"] == expected_year_tokens
+    if yesterday.year != now.year:
+        assert ledger.get_year_heatmap(year=yesterday.year)["total_tokens"] == 1_000_000
     assert len(hm["months"]) >= 1
     assert any(c["date"] == now.strftime("%Y-%m-%d") and c["tokens"] == 5_031_500 for c in hm["cells"])
 
