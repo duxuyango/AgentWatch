@@ -1815,7 +1815,8 @@
                 <div class="hero-num mono" id="heroExact">0</div>
                 <div class="hero-sub mono">
                   <span id="heroApprox">0 tokens</span>
-                  <span id="heroCost">$0.0000</span>
+                  <span id="heroCost" title="按本地 pricing.yaml 估算的等效 API 成本；Codex Plus / Pro 等订阅套餐按月费计费，非额外扣费">$0.0000</span>
+                  <span style="font-size:11px;color:var(--text-muted);font-family:var(--sans);" title="按本地 pricing.yaml 估算的等效 API 成本；订阅用户按套餐计费">等效 API 估算</span>
                   <span id="heroBudgetNote" class="hidden"></span>
                 </div>
               </div>
@@ -2777,16 +2778,19 @@
             </div>`;
         } else if (q.buckets && q.buckets.length) {
           rightHtml = q.buckets.slice(0, 2).map(b => {
+            const shortLbl = b.window_minutes ? (b.window_minutes >= 1440 ? `${Math.round(b.window_minutes / 1440)}d` : `${Math.round(b.window_minutes / 60)}h`) : b.label.slice(0, 3);
+            const obsTs = b.observed_at || q.observed_at || 0;
+            const obsTxt = obsTs ? ` · 最后观测 ${fmtAgo(obsTs)}` : '';
             const rem = b.remaining_percent != null ? b.remaining_percent : null;
-            if (rem === null) {
-              return `<span class="source-chip" style="cursor:default;">${b.balance_text || b.label}</span>`;
+            if (b.is_stale || rem === null) {
+              const staleTip = `${p.display_name} ${b.label} · ${b.stale_reason || b.balance_text || '等待更新'}${obsTxt}`;
+              return `<span class="source-chip" style="cursor:default;color:var(--text-muted);" data-qtip="${staleTip}">${shortLbl} ${b.balance_text || '等待更新'}</span>`;
             }
             const r = 11, circ = 2 * Math.PI * r, off = circ * (1 - rem / 100);
             const warn = b.is_warning || b.will_exhaust_before_reset || rem <= 20;
             const stroke = warn ? '#f5b14c' : p.color;
-            const shortLbl = b.window_minutes ? (b.window_minutes >= 1440 ? `${Math.round(b.window_minutes / 1440)}d` : `${Math.round(b.window_minutes / 60)}h`) : b.label.slice(0, 3);
             const fc = b.burn_forecast || b.forecast_text || '';
-            const tipText = `${p.display_name} ${b.label} · 剩 ${rem}%${fc ? ' · ' + fc : ''}`;
+            const tipText = `${p.display_name} ${b.label} · 剩 ${rem}%${fc ? ' · ' + fc : ''}${obsTxt} · 来源: 本地快照`;
             return `
               <div class="donut-wrap" data-qtip="${tipText}">
                 <svg class="donut-svg" viewBox="0 0 28 28">
@@ -4756,6 +4760,7 @@
               <button class="top-icon-btn" type="button" id="backupExportBtn" style="height:30px;justify-content:center;color:var(--mint);border-color:var(--mint-border);">导出完整备份</button>
               <button class="top-icon-btn" type="button" id="backupRestoreBtn" style="height:30px;justify-content:center;">从备份还原</button>
             </div>
+            <button class="top-icon-btn" type="button" id="rebuildLedgerBtn" style="height:28px;justify-content:center;width:100%;">重建本地统计库（修复重复或过期统计）</button>
             <input type="file" id="backupFileInput" accept=".zip" class="hidden" />
             <div class="test-notify-res hidden" id="backupRes"></div>
           </div>
@@ -4876,6 +4881,24 @@
       });
       const bkFileInp = document.getElementById('backupFileInput');
       document.getElementById('backupRestoreBtn').addEventListener('click', () => bkFileInp.click());
+      document.getElementById('rebuildLedgerBtn')?.addEventListener('click', async () => {
+        const box = document.getElementById('backupRes');
+        box.className = 'test-notify-res';
+        box.textContent = '正在清空缓存并重新解析本地会话日志...';
+        try {
+          const res = await fetch('/api/v1/ledger/rebuild', { method: 'POST' });
+          const out = await res.json();
+          box.className = 'test-notify-res ' + (out.ok ? 'ok' : 'err');
+          box.textContent = out.message || (out.ok ? '重建完成' : '重建失败');
+          if (out.ok && out.bootstrap) {
+            state.data = out.bootstrap;
+            renderAll();
+          }
+        } catch (err) {
+          box.className = 'test-notify-res err';
+          box.textContent = `重建异常: ${err}`;
+        }
+      });
       bkFileInp.addEventListener('change', async () => {
         const f = bkFileInp.files && bkFileInp.files[0];
         if (!f) return;

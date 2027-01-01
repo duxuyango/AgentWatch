@@ -1,7 +1,7 @@
 {
   "name": "agentwatch",
   "displayName": "AgentWatch",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "统一监控 Antigravity、Codex 与 DSH 运行态、实时 TPS/TPM、配额燃尽预警、预算及跑完/卡死 200 秒自动关机。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

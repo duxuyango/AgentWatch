@@ -200,7 +200,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 await rt.scheduler.stop()
             rt.power.set_keep_awake(False)
 
-    app = FastAPI(title="AgentWatch", version="1.1.0", lifespan=lifespan)
+    app = FastAPI(title="AgentWatch", version="1.1.1", lifespan=lifespan)
     app.state.runtime = rt
 
     @app.get("/")
@@ -409,16 +409,19 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                         "remaining_percent": b.remaining_percent,
                         "used_percent": b.used_percent,
                         "balance_text": b.balance_text,
-                        "is_warning": bool(b.is_warning or b.will_exhaust_before_reset),
-                        "will_exhaust_before_reset": bool(b.will_exhaust_before_reset),
+                        "is_warning": False if b.is_stale else bool(b.is_warning or b.will_exhaust_before_reset),
+                        "will_exhaust_before_reset": False if b.is_stale else bool(b.will_exhaust_before_reset),
                         "burn_forecast": b.burn_forecast or b.forecast_text,
                         "forecast_text": b.forecast_text,
                         "elapsed_percent": b.elapsed_percent,
                         "time_remaining_percent": b.time_remaining_percent,
                         "pace_delta_percent": b.pace_delta_percent,
                         "pace_status": b.pace_status,
+                        "observed_at": b.observed_at or q.observed_at,
+                        "is_stale": bool(b.is_stale),
+                        "stale_reason": b.stale_reason,
                     })
-                    if b.remaining_percent is not None:
+                    if b.remaining_percent is not None and not b.is_stale:
                         if min_quota_pct is None or b.remaining_percent < min_quota_pct:
                             min_quota_pct = b.remaining_percent
                             min_quota_label = f"{prov.display_name} · {b.label}"
@@ -769,6 +772,29 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
             },
         )
         return {**res, "bootstrap": rt.build_bootstrap()}
+
+    @app.post("/api/v1/ledger/rebuild")
+    async def rebuild_ledger():
+        cleared = rt.ledger.clear_usage_events()
+        for prov in rt.registry.list_providers():
+            fc = getattr(prov, "_file_cache", None)
+            if isinstance(fc, dict):
+                fc.clear()
+        await rt.scheduler.poll_activity_once()
+        totals = rt.ledger.get_all_provider_tokens()
+        rt.ledger.record_guard_event(
+            "ledger_rebuilt",
+            "已重建本地统计数据库",
+            f"清理旧记录 {cleared} 条并重新解析本地会话日志",
+            level="info",
+        )
+        return {
+            "ok": True,
+            "cleared_rows": cleared,
+            "provider_tokens": totals,
+            "message": f"已重建统计库（清理 {cleared} 条旧记录并完成全量重算）",
+            "bootstrap": rt.build_bootstrap(),
+        }
 
     @app.get("/api/v1/system/shortcut")
     async def shortcut_status():

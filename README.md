@@ -6,67 +6,112 @@
 
 **本地优先的 AI 编程 Agent 桌面监控台、配额与成本分析器、悬浮胶囊与挂机自动关机护航工具**
 
+*Local-First Windows & macOS Desktop Monitor, Token/Quota Analytics, Topbar Capsule & Opt-In Auto-Shutdown Guard for AI Coding Agents*
+
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0078D6?style=flat-square&logo=apple&logoColor=white)](https://github.com/duxuyango/AgentWatch)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-5eead4?style=flat-square)](LICENSE)
 
-[English](README.en.md) · [快速开始](#-快速开始) · [macOS 适配](#-macos-快速开始apple-silicon--intel) · [核心功能](#-核心功能) · [Antigravity 侧边栏插件](#-antigravity-官方侧边栏插件) · [CLI 状态条](#-cli-极速状态条与外部联动)
+[**🇨🇳 简体中文**](#zh) · [**🇺🇸 English**](#en) · [界面预览 / Screenshots](#screenshots) · [Releases](https://github.com/duxuyango/AgentWatch/releases) · [Standalone English](README.en.md)
 
 </div>
 
 ---
 
-## ✨ 为什么做 AgentWatch？
+<a id="screenshots"></a>
+## 🖼️ 界面预览 / Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/dashboard-overview.png" alt="AgentWatch 主界面总览（简体中文）" width="100%" />
+</p>
+
+<details>
+<summary>点击展开 / Click to expand：English UI Preview &amp; Ultra-Slim Topbar Capsule HUD（英文界面与超薄顶栏悬浮胶囊）</summary>
+<br/>
+<p align="center">
+  <img src="assets/screenshots/dashboard-overview-en.png" alt="AgentWatch Dashboard Overview (English)" width="100%" />
+</p>
+<p align="center">
+  <img src="assets/screenshots/topbar-hud.png" alt="AgentWatch 顶栏悬浮胶囊展开视图 / Expanded Topbar Capsule HUD" width="420" />
+</p>
+</details>
+
+---
+
+<a id="zh"></a>
+## 🇨🇳 简体中文
+
+> [为什么做 AgentWatch](#zh-why) · [支持工具矩阵](#zh-matrix) · [核心功能](#zh-features) · [快速开始](#zh-quickstart) · [macOS 适配](#zh-macos) · [Antigravity 侧边栏扩展](#zh-sidebar) · [CLI 状态条](#zh-cli) · [隐私承诺](#zh-privacy) · [Switch to English ↓](#en)
+
+<a id="zh-why"></a>
+### ✨ 为什么做 AgentWatch？
 
 当你同时在 **Antigravity**、**Codex**、**DSH (DeepSeek Harness)** 以及 **Claude Code / Copilot / Cursor / Gemini CLI** 之间跑长任务甚至通宵挂机时，经常面临几个痛点：
 
 - 不知道哪个项目还在跑、有没有卡死、实时生成速度（TPS / TTFT）与子代理状态如何；
-- 5 小时 / 7 天滚动配额还剩多少、按当前速率会不会**早于重置耗尽**；
-- 长上下文什么时候撑爆窗口、缓存命中率是否突然失效；
-- 夜间挂机跑完想**自动关机/休眠**，但又怕误关（后台编译还在跑）或卡死白烧一整晚电。
+- 5 小时 / 7 天滚动配额还剩多少、最后一次观测是否已过重置时间、按当前速率会不会**早于重置耗尽**；
+- 长上下文什么时候撑爆窗口、缓存命中率是否突然失效、订阅套餐与等效 API 成本怎么区分；
+- 夜间挂机跑完想**自动关机/休眠**，但又怕误关（后台编译还在跑、探针异常或软件中途退出）或卡死白烧一整晚电。
 
-**AgentWatch** 以 **100% 本地只读**、**零宿主注入** 的方式解决以上全部问题（现已原生支持 **Windows 10/11** 与 **macOS Apple Silicon / Intel**）：默认关闭关机开关就是一台纯监控台，打开开关即刻进入带防休眠、卡死 200s 弹窗与手机战报推送的通宵护航模式。
+**AgentWatch** 以 **100% 本地只读**、**零宿主注入** 的方式解决以上全部问题（原生支持 **Windows 10/11** 与 **macOS Apple Silicon / Intel**）：默认关闭关机开关就是一台纯监控台，打开开关即刻进入带防休眠、应用内安全倒计时、Fail-Safe 异常保护、卡死 200s 弹窗与手机战报推送的通宵护航模式。
 
----
+<a id="zh-matrix"></a>
+### 📊 支持工具与能力对照
 
-## 🚀 核心功能
+| 工具 | 运行态监控 | Token / 成本统计 | 实时速率 / 上下文 | 额度 / 余额追踪 | 说明 |
+| --- | :---: | :---: | :---: | :---: | --- |
+| **Antigravity** | ✅ | ✅ | ✅（含 TTFT & 子代理） | 🔌 可选 CLI 源 | 只读本地会话库与脑区日志，零宿主注入 |
+| **Codex** | ✅ | ✅（事务去重） | ✅ | ✅（5h / 7d 过期校验） | 自动去重增量快照与明细事件，支持分桶重置过期检测 |
+| **DSH (DeepSeek Harness)** | ✅ | ✅ | ✅ | ✅（5 种额度源可选） | 支持仅监控、官方余额、`dsh-quota-monitor`、中转 HTTP 或脚本 |
+| **Claude Code** | ✅ 自动检测 | ✅ | ✅ | — | 扫描 `~/.claude/` 本地会话日志 |
+| **Cursor** | ✅ 自动检测 | ✅ | — | — | 兼容 Windows AppData 与 macOS Application Support |
+| **GitHub Copilot** | ✅ 自动检测 | ✅ | — | — | 自动检测本地 Copilot 会话与状态 |
+| **Gemini CLI** | ✅ 自动检测 | ✅ | — | — | 扫描本地 Gemini CLI 记录 |
+| **外部自定义插件 (`plugins/`)** | ✅ | ✅ | ✅ | ✅ | 放入 `plugins/*.py` 暴露 `register()` 即可接入任意 Agent |
 
-### 1. 多工具实时指挥台与深度遥测
-- **内置深度适配**：**Antigravity**、**Codex**、**DSH**，并支持一键自动检测本机已安装的 **Claude Code**、**GitHub Copilot**、**Cursor**（同时兼容 Windows AppData 与 macOS `~/Library/Application Support/Cursor`）、**Gemini CLI** 及 `plugins/` 外部扩展插件，支持自定义勾选显示泳道。
-- **实时速率与延迟**：独立「实时速率」卡片展示 `tok/s`、近 5 分钟 `TPM`、首字响应延迟 **TTFT**、活跃 **Subagent 子代理数**、渐变速率微图及按模型速率拆分。
-- **上下文窗口与缓存体检**：实时计算各工具最新会话的上下文窗口占用（`CTX XX%`），连续多轮大上下文缓存命中跌破 `40%` 自动提示 **「缓存骤降」**。
+<a id="zh-features"></a>
+### 🚀 核心功能
+
+#### 1. 多工具实时指挥台与可信遥测
+- **内置深度适配与一键发现**：默认深度适配 **Antigravity**、**Codex**、**DSH**，并支持一键扫描本机已安装的 **Claude Code**、**GitHub Copilot**、**Cursor**、**Gemini CLI** 及 `plugins/` 扩展插件，支持自定义勾选显示泳道。
+- **实时速率、延迟与上下文体检**：独立「实时速率」卡片展示 `tok/s`、近 5 分钟 `TPM`、首字响应延迟 **TTFT**、活跃 **Subagent 子代理数**、渐变速率微图及按模型速率拆分；实时展示上下文窗口占用（`CTX XX%`），连续多轮大上下文缓存命中跌破 `40%` 自动提示 **「缓存骤降」**。
+- **严谨 Token 账本与成本标注**：
+  - Codex 跨轮询周期事务级去重（权威 `token_usage_record` 自动替换临时 `token_count`），确保一次性导入、增量导入与重复导入结果严格一致；
+  - 偏好设置内置 **「重建本地统计库」** 一键清理并按最新解析规则重扫历史账本；
+  - 明确区分 **「等效 API 估算」**（按 `pricing.yaml` 折算）与订阅套餐实际计费，悬停即可查看数据来源与观测时间。
 - **Token 用量与年度热力图**：支持曲线 / 柱状 / 实时 TPS 切换、缓存效率半圆仪表、全年日历热力图（每天 / 每周 / 累计，点击任意方块查看 24h 明细）、趋势 K 线 / 柱状分析、会话搜索下钻与 **Excel 就绪 CSV / JSON 导出**。
 - **省钱与效率体检（纯本地零消耗）**：自动诊断近 7/30 天高开销 Top 3 会话、缓存命中率环比变化、超长上下文提醒，并按 `pricing.yaml` 估算轻量模型替换省钱空间。
 
-### 2. 配额消耗预测、时间游标与故障雷达
-- **配额预测与时间节奏游标**：追踪 5h / 7d 滚动窗口与余额，在进度条上渲染**时间进度刻度线**，一眼区分「消耗偏快」与「节奏充裕」，并在按速率将早于重置耗尽时预警；支持**每日 / 每月 USD 预算上限**。
+#### 2. 配额时效性、消耗预测与故障雷达
+- **分桶过期检测与观测时间戳**：5h 与 7d 窗口独立校验是否已过重置时间——已过期窗口自动标记 **「等待更新」**（不再沿用过期低额度误报），未过期窗口保留精确进度，并在悬停提示中展示**数据来源**与**最后观测时间**。
+- **配额预测与时间节奏游标**：在进度条上渲染**时间进度刻度线**，一眼区分「消耗偏快」与「节奏充裕」，并在按速率将早于重置耗尽时预警；支持**每日 / 每月 USD 预算上限**。
 - **DSH 额度源用户自选**：支持仅监控运行态、DeepSeek 官方余额、本地 `dsh-quota-monitor`、自定义中转站 HTTP 或本地脚本。
 - **上游官方服务故障雷达**：低频（5 分钟，可开关）只读检测 Google AI / OpenAI / DeepSeek / Anthropic 官方状态页，异常时在泳道与卡死弹窗内直接提示。
 
-### 3. 精细化通宵自动关机护航（默认关闭，随用随开）
-- **跨平台安全护航状态机**：
-  - **Windows**：`SetThreadExecutionState` 防休眠、`shutdown /s /t` 可取消倒计时、`shutdown /h` 休眠。
-  - **macOS**：`caffeinate -i -s -w <pid>` 进程绑定防休眠、`pmset sleepnow` 一键睡眠、倒计时归零后通过 AppleScript `System Events` 优雅关机（**全程无需 `sudo`**，随时可取消）。
-  - 任意探针异常自动进入 `BLOCKED`（Fail-Safe）暂停关机。
+#### 3. 应用内安全自动关机护航（默认关闭，随用随开）
+- **应用内倒计时 + 归零复检安全状态机**：
+  - 全部任务空闲 → 持续空闲防抖 → **应用内部倒计时（不提前向系统遗留定时关机任务）** → 倒计时归零前最后复检探针/进程/数据时效性 → 确认安全后再触发系统电源命令；
+  - **Windows**：`SetThreadExecutionState` 防休眠、归零触发 `shutdown /s /t 5`（严格校验子进程退出码，失败明确阻断提示）、`shutdown /h` 休眠；
+  - **macOS**：`caffeinate -i -s -w <pid>` 进程绑定防休眠、`pmset sleepnow` 一键睡眠、倒计时归零后通过 AppleScript `System Events` 优雅关机（**全程无需 `sudo`**，随时可取消）；
+  - 倒计时期间任意受监控探针报错、监控数据超时未刷新，或用户直接退出 AgentWatch，均自动中止倒计时并进入 `BLOCKED`（Fail-Safe）安全状态。
 - **卡死 / 停滞 200s 弹窗保护**：任务持续运行但长时间无新 Token 产出时，自动置顶弹出 200 秒倒计时弹窗（支持取消、延后等待，若任务恢复产出则自动中止关机）。
 - **单会话盯防 / 排除 & 后台进程/CPU 防误关机**：支持只盯防某一条核心会话或排除僵死会话；可勾选 `python` / `cargo` / `ollama` 等后台进程或高 CPU 阈值暂缓关机。
 - **最晚兜底时间 + 收尾命令 + 护航事件日志**：支持设定夜间兜底休眠/关机时间、倒计时前执行收尾命令，并在本地持久化记录近 200 条护航审计日志。
 - **挂机战报摘要 + 7 通道手机推送**：支持 Windows 托盘通知、**macOS 原生通知中心**及 **Bark / 飞书 / 钉钉 / 企业微信 / Server酱 / Telegram / 通用 Webhook**（带冷却去重与一键测试），任务结束自动汇总并推送战报。
 
-### 4. 原生 Windows / macOS 桌面体验与三端同步
+#### 4. 原生 Windows / macOS 桌面体验与三端同步
 - **原生桌面壳**：Windows 使用内置 WebView2，macOS 使用原生 Cocoa WKWebView（Apple Silicon & Intel 均兼容）。
 - **超薄顶栏悬浮胶囊（HUD）**：`432×36px` 圆角胶囊悬停/点击展开三工具速览卡，支持拖动位置记忆、点击外部自动收起与**贴顶 6px 微光条自动隐藏**（macOS 自动避让顶部菜单栏高度）。
-- **Antigravity 官方侧边栏插件**：遵循官方 `SIDECAR_UI_ENTRYPOINT_AUX_PANE` 规范，内置于 `integrations/antigravity-plugin/`，Windows / macOS 自动识别 `.venv` 路径，桌面端未启动也能通过 24h 增量桥接实时展示三工具状态。
-- **原生细节打磨**：**中 / 英文双语界面一键切换**（顶栏 `EN / 中文` 按钮、设置与命令面板同步联动主窗口 + 顶栏胶囊 + 侧边栏插件 + CLI `--lang en`）、4 套 Signal 信号强调色（薄荷青 / 冰川蓝 / 钛银白 / 琥珀金）多端同步、Windows 托盘动态油表图标 & 全局快捷键、macOS 一键生成带 `.icns` 图标的 **`~/Desktop/AgentWatch.app` / `~/Applications/AgentWatch.app`** 与 **`LaunchAgent` 开机自启**、`Ctrl+K` / `⌘K` 命令面板、**纯本地中英双语 PNG 战绩分享卡导出**、一键脱敏 `.zip` 备份与换机还原。
+- **Antigravity 侧边栏扩展（基于官方插件规范）**：遵循 Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` 规范独立开发，内置于 `integrations/antigravity-plugin/`，Windows / macOS 自动识别 `.venv` 路径，桌面端未启动也能通过 24h 增量桥接实时展示三工具状态。
+- **原生细节打磨**：**中 / 英文双语界面一键切换**（顶栏 `EN / 中文` 按钮、设置与命令面板同步联动主窗口 + 顶栏胶囊 + 侧边栏扩展 + CLI `--lang en`）、4 套 Signal 信号强调色（薄荷青 / 冰川蓝 / 钛银白 / 琥珀金）多端同步、Windows 托盘动态油表图标 & 全局快捷键、macOS 一键生成带 `.icns` 图标的 **`~/Desktop/AgentWatch.app` / `~/Applications/AgentWatch.app`** 与 **`LaunchAgent` 开机自启**、`Ctrl+K` / `⌘K` 命令面板、**纯本地中英双语 PNG 战绩分享卡导出**、一键脱敏 `.zip` 备份与换机还原。
 
----
+<a id="zh-quickstart"></a>
+### 📦 快速开始
 
-## 📦 快速开始
-
-### Windows 10 / 11
+#### Windows 10 / 11
 - **环境要求**：Windows 10 / 11（内置 WebView2 运行时）+ Python 3.11+
 - **下载安装**：
-  1. 前往 GitHub Releases 下载 **`AgentWatch-v1.1.0-win64.zip`** 并解压到任意目录（例如 `D:\AgentWatch`）。
+  1. 前往 GitHub Releases 下载 **`AgentWatch-v1.1.1-win64.zip`** 并解压到任意目录（例如 `D:\AgentWatch`）。
   2. 双击 **`setup.bat`**（或直接双击 **`start.bat`**）—— 脚本会自动创建独立 `.venv` 虚拟环境、安装依赖并启动 AgentWatch。
   3. 启动后可在 **「偏好设置 → 桌面体验」** 一键创建带专属 `.ico` 图标的桌面 / 开始菜单快捷方式。
 
@@ -77,10 +122,11 @@ cd AgentWatch
 .\setup.bat
 ```
 
-### 🍎 macOS 快速开始（Apple Silicon & Intel）
+<a id="zh-macos"></a>
+#### 🍎 macOS 快速开始（Apple Silicon & Intel）
 - **环境要求**：macOS 12+（自带 Cocoa WebKit）+ Python 3.11+（建议 `brew install python@3.12`）
 - **下载安装**：
-  1. 前往 GitHub Releases 下载 **`AgentWatch-v1.1.0-macos.zip`** 并解压到任意目录（例如 `~/AgentWatch`）。
+  1. 前往 GitHub Releases 下载 **`AgentWatch-v1.1.1-macos.zip`** 并解压到任意目录（例如 `~/AgentWatch`）。
   2. 打开终端进入该目录执行一键安装并启动：
      ```bash
      cd ~/AgentWatch
@@ -89,28 +135,20 @@ cd AgentWatch
      ```
   3. 启动后可在右上角 **「偏好设置 → 桌面体验」** 一键生成原生 **`AgentWatch.app`** 到桌面或 `~/Applications`（支持 Spotlight 与访达直接双击启动），以及一键开启 **macOS `LaunchAgent` 开机自启**。
 
-```bash
-# 后续启动 / 调试模式
-./start.sh
-./start_dev.sh
-```
-
 > **macOS 提示**：首次使用「跑完自动关机」功能时，macOS 可能会弹出一次「允许控制 System Events」系统授权提示，点击允许即可在倒计时结束时免 `sudo` 优雅关机；「自动睡眠 (`pmset sleepnow`)」与「防休眠 (`caffeinate`)」均无需额外权限。
 
----
+<a id="zh-sidebar"></a>
+### 🧩 Antigravity 侧边栏扩展（基于官方插件规范）
 
-## 🧩 Antigravity 官方侧边栏插件
-
-仓库内置了跨平台 Antigravity 侧边栏插件（[integrations/antigravity-plugin](integrations/antigravity-plugin)），无需手工修改任何路径：
+仓库内置了基于 Antigravity 插件规范独立开发的跨平台侧边栏扩展（[integrations/antigravity-plugin](integrations/antigravity-plugin)），无需手工修改任何路径：
 
 - **Windows**：双击根目录下的 **`install-antigravity-plugin.bat`**
 - **macOS**：终端运行 **`./install-antigravity-plugin.sh`**
 
-脚本会自动将插件安装到 `~/.gemini/config/plugins/agentwatch/` 并写入当前 AgentWatch 安装路径；在 Antigravity 插件管理中启用/刷新即可在侧边栏实时查看 Antigravity / Codex / DSH 速率、配额、上下文与自动关机控制。
+脚本会自动将扩展安装到 `~/.gemini/config/plugins/agentwatch/` 并写入当前 AgentWatch 安装路径；在 Antigravity 插件管理中启用/刷新即可在侧边栏实时查看 Antigravity / Codex / DSH 速率、配额、上下文与自动关机控制。
 
----
-
-## ⌨️ CLI 极速状态条与外部联动
+<a id="zh-cli"></a>
+### ⌨️ CLI 极速状态条与外部联动
 
 Windows 使用 `.\aw.bat`，macOS 使用 `./aw.sh`（也可在虚拟环境中直接运行 `agentwatch`）：
 
@@ -119,8 +157,8 @@ Windows 使用 `.\aw.bat`，macOS 使用 `./aw.sh`（也可在虚拟环境中直
 ./aw.sh status --compact
 # 示例输出: AGY:RUN 42t/s CTX25% | CDX:91%(5h) | DSH:IDLE | Today:7.5M $4.95
 
-# 终端详细状态表
-./aw.sh status
+# 终端详细状态表（支持 --lang en / --lang zh）
+./aw.sh status --lang zh
 
 # JSON 结构化输出 / 强制直读最新状态
 ./aw.sh status --json --live
@@ -131,25 +169,21 @@ Windows 使用 `.\aw.bat`，macOS 使用 `./aw.sh`（也可在虚拟环境中直
 
 此外，引擎每次轮询都会原子写入 `data/state.json`，方便 SwiftBar / SketchyBar / Rainmeter / StreamDeck 或任意脚本零成本读取。
 
----
-
-## 🔌 扩展与自定义
+### 🔌 扩展与自定义
 
 - **自定义模型单价与上下文上限**：直接编辑根目录 [pricing.yaml](pricing.yaml)（或在设置内点「编辑价格表」）。
 - **自定义工具插件**：将 `.py` 插件放入 `plugins/` 目录并暴露 `register(registry, config)`，详见 [plugins/README.md](plugins/README.md)。
+- **重建本地统计库**：设置 → **「重建本地统计库」**，一键清理旧账本并按最新去重规则重扫本地日志。
 - **数据备份与迁移**：设置 → **「数据备份与换机迁移 (.zip)」**，支持 Windows ↔ macOS 跨系统迁移，默认自动脱敏清除 API Key 与 Webhook Token。
 
----
-
-## 🔒 隐私与安全承诺
+<a id="zh-privacy"></a>
+### 🔒 隐私与安全承诺
 
 - **严格本地只读**：仅以只读方式解析本机 AI 工具会话日志与数据库，绝不修改任何宿主应用文件、配置或进程内存。
 - **数据不出本机**：统计账本（`data/metrics.db`）与配置（`data/config.yaml`）全部保存在本机目录；除你主动配置并开启的外部额度接口、官方状态页雷达与手机 Webhook 推送外，不发起任何联网请求。
 - **凭据隔离**：Webhook Token 与 API Key 永不写入日志、错误提示或默认脱敏备份包；冷启动与备份还原后自动关机开关始终强制重置为关闭状态。
 
----
-
-## 🧪 运行测试
+### 🧪 运行测试
 
 ```bash
 # Windows
@@ -161,6 +195,118 @@ Windows 使用 `.\aw.bat`，macOS 使用 `./aw.sh`（也可在虚拟环境中直
 ./.venv/bin/pytest -v
 ```
 
-## 📄 开源协议
+---
 
-基于 [MIT License](LICENSE) 开源。
+<a id="en"></a>
+## 🇺🇸 English
+
+> [Why AgentWatch](#en-why) · [Supported Agents](#en-matrix) · [Key Features](#en-features) · [Quick Start](#en-quickstart) · [Sidebar Extension](#en-sidebar) · [CLI Statusline](#en-cli) · [Privacy](#en-privacy) · [↑ 返回顶部 / Back to Top](#agentwatch)
+
+<p align="center">
+  <img src="assets/screenshots/dashboard-overview-en.png" alt="AgentWatch Dashboard Overview (English)" width="100%" />
+</p>
+
+<a id="en-why"></a>
+### ✨ Why AgentWatch?
+
+When running long or overnight jobs across **Antigravity**, **Codex**, **DSH (DeepSeek Harness)**, and **Claude Code / Copilot / Cursor / Gemini CLI**, it's hard to know:
+
+- Which agent is still active vs. silently stalled, along with live generation throughput (`tok/s`, `TPM`, `TTFT`) and active subagents;
+- How much 5-hour / 7-day rolling quota remains, whether the latest snapshot has passed its reset window, and whether your burn rate will **exhaust quota before reset**;
+- When long contexts are nearing window limits, when prompt cache hit rate suddenly collapses, and how API-equivalent spend compares against flat-rate subscriptions;
+- How to **auto-shutdown or sleep overnight** once everything finishes — without accidentally killing background builds or leaving orphaned OS shutdown timers behind.
+
+**AgentWatch** solves all of this **100% locally and read-only** with **zero host injection** on both **Windows 10/11** and **macOS (Apple Silicon & Intel)**. With the shutdown switch off (the default), it runs purely as a lightweight live monitor; toggle it on to arm Keep-Awake, an in-app fail-safe countdown, 200s Stall-Guard popups, and mobile completion briefings.
+
+<a id="en-matrix"></a>
+### 📊 Supported Agents & Capabilities
+
+| Agent | Live Activity | Token / Cost Ledger | Speed & Context | Quota / Balance | Notes |
+| --- | :---: | :---: | :---: | :---: | --- |
+| **Antigravity** | ✅ | ✅ | ✅ (TTFT & Subagents) | 🔌 Optional CLI source | Strictly read-only local DB & log parsing |
+| **Codex** | ✅ | ✅ (Transactional dedup) | ✅ | ✅ (5h / 7d expiry check) | Reconciles provisional & detailed usage events; per-bucket staleness |
+| **DSH (DeepSeek Harness)** | ✅ | ✅ | ✅ | ✅ (5 selectable sources) | Activity-only, DeepSeek API, `dsh-quota-monitor`, custom HTTP, or script |
+| **Claude Code** | ✅ Auto-detect | ✅ | ✅ | — | Scans local `~/.claude/` session logs |
+| **Cursor** | ✅ Auto-detect | ✅ | — | — | Supports Windows AppData & macOS Application Support |
+| **GitHub Copilot** | ✅ Auto-detect | ✅ | — | — | Detects local Copilot sessions & status |
+| **Gemini CLI** | ✅ Auto-detect | ✅ | — | — | Scans local Gemini CLI telemetry |
+| **Custom Plugins (`plugins/`)** | ✅ | ✅ | ✅ | ✅ | Drop a `.py` file exposing `register()` into `plugins/` |
+
+<a id="en-features"></a>
+### 🚀 Key Features
+
+- **Multi-Agent Live Telemetry**: Native read-only monitoring for **Antigravity**, **Codex**, and **DSH (DeepSeek Harness)**, plus auto-discovery for **Claude Code**, **GitHub Copilot**, **Cursor**, **Gemini CLI**, and drop-in Python plugins (`plugins/`).
+- **Speed, Latency & Context Health**: Dedicated Live Speed card (`tok/s`, `TPM`, **TTFT**, active **Subagent** count), per-tool **Context Window % (`CTX XX%`)**, and automatic **Cache-Drop Alerts**.
+- **Trustworthy Ledger & Cost Clarity**:
+  - Transactional deduplication for Codex rollout events so one-shot, incremental, and repeated imports always agree;
+  - Built-in **1-click "Rebuild Local Ledger"** in Settings to reset and cleanly re-scan historical logs;
+  - Explicitly labels **API-Equivalent Cost Estimates** (`pricing.yaml`) separately from flat-rate subscription billing, with source and last-observed tooltips.
+- **Quota Freshness, Forecasting & Outage Radar**: Independently validates 5h / 7d bucket reset timestamps (marking expired windows as **"Awaiting update"** instead of triggering stale alerts), renders **Time-Elapsed Pacing Markers**, predicts exhaustion-before-reset, enforces daily/monthly USD budget caps, and includes an optional **Upstream Provider Outage Radar** (Google AI / OpenAI / DeepSeek / Anthropic).
+- **Analytics & Wrapped Share Cards**: Area / Bar / Live TPS charts, cache efficiency gauge, full-year interactive calendar heatmap, K-line / bar trends, session drill-down, local **Cost & Efficiency Insights**, Excel-ready CSV/JSON exports, and one-click local bilingual **PNG Share Card** rendering.
+- **Safe Opt-In Overnight Auto-Shutdown Guard (Windows & macOS)**: Pure monitor mode by default; when armed, runs an **in-app countdown** (no orphaned OS shutdown timers left behind if AgentWatch exits), re-checks probe health, telemetry freshness, background processes & CPU before dispatching OS power commands (`shutdown /s /t 5` with strict exit-code verification on Windows; `caffeinate` + `pmset sleepnow` + passwordless AppleScript shutdown on macOS), and immediately enters `BLOCKED` (Fail-Safe) if any watched probe errors or stalls out. Includes **200s Stall-Guard modal**, single-session pin/ignore, overnight deadline cap, post-run hooks, persisted audit logs, and **Post-Run Briefing Reports**.
+- **Mobile & Desktop Notifications**: Windows tray toasts, **macOS Notification Center** alerts, plus **7 webhook channels** (Bark, Feishu, DingTalk, WeCom, ServerChan, Telegram, Generic JSON) with cooldown deduplication and 1-click tests.
+- **Native Desktop, Bilingual UI & Antigravity Sidebar Extension**: Native WebView2 (Windows) & Cocoa WKWebView (macOS), **1-click English / Simplified Chinese UI toggle** (instant sync across Dashboard, Topbar HUD, Antigravity Sidebar, Wrapped PNG Share Card & CLI `--lang en`), ultra-slim topbar HUD capsule (with saved position, blur-to-collapse, and **6px edge auto-dock**), 4 synchronized Signal accent themes, `Ctrl+K` / `⌘K` Command Palette, 1-click `.lnk` shortcuts (Windows) or native **`.app` bundles + `LaunchAgent` auto-start** (macOS), sanitized `.zip` backup/restore, and an independent cross-platform **Antigravity Sidebar Extension (built on the official plugin spec)** (`integrations/antigravity-plugin/`).
+
+<a id="en-quickstart"></a>
+### 📦 Quick Start
+
+#### Windows 10 / 11
+- **Prerequisites**: Windows 10 / 11 (WebView2 built-in) + Python 3.11+
+- Download & unzip **`AgentWatch-v1.1.1-win64.zip`**, then double-click **`setup.bat`** (or **`start.bat`**).
+- Inside **Settings → Desktop**, click once to create Desktop / Start Menu shortcuts with the custom `.ico` icon.
+
+#### 🍎 macOS (Apple Silicon & Intel)
+- **Prerequisites**: macOS 12+ (Cocoa WebKit built-in) + Python 3.11+ (`brew install python@3.12`)
+- Download & unzip **`AgentWatch-v1.1.1-macos.zip`** (or clone this repo), then run:
+  ```bash
+  cd ~/AgentWatch
+  chmod +x setup.sh start.sh start_dev.sh aw.sh install-antigravity-plugin.sh
+  ./setup.sh
+  ```
+- Inside **Settings → Desktop**, click once to create a native **`AgentWatch.app`** bundle on Desktop or `~/Applications` (with custom `.icns` icon) and enable **macOS `LaunchAgent`** login startup.
+
+> **macOS note**: On first auto-shutdown trigger, macOS may ask once for permission to control `System Events` so shutdown completes gracefully without `sudo`. Sleep (`pmset sleepnow`) and Keep-Awake (`caffeinate`) require no extra prompts.
+
+<a id="en-sidebar"></a>
+### 🧩 Antigravity Sidebar Extension (Built on Official Plugin Spec)
+
+An independent cross-platform sidebar extension built on Antigravity's `SIDECAR_UI_ENTRYPOINT_AUX_PANE` spec is bundled in [integrations/antigravity-plugin](integrations/antigravity-plugin):
+
+- **Windows**: Double-click **`install-antigravity-plugin.bat`**
+- **macOS**: Run **`./install-antigravity-plugin.sh`**
+
+<a id="en-cli"></a>
+### ⌨️ CLI Statusline & `state.json`
+
+```bash
+# Compact 1-line statusline (zsh / Starship / Oh-My-Posh / PowerShell / Claude statusline)
+./aw.sh status --compact      # macOS
+.\aw.bat status --compact     # Windows
+
+# Detailed table, live JSON, or 24h mobile briefing report
+./aw.sh status --lang en
+./aw.sh status --json --live
+./aw.sh report --hours 24 --push
+```
+
+Every polling cycle also atomically updates `data/state.json` for SwiftBar, SketchyBar, Rainmeter, StreamDeck, or custom scripts.
+
+### 🔌 Customization & Extensions
+
+- **Custom Pricing & Context Windows**: Edit [pricing.yaml](pricing.yaml) directly (or open it from Settings).
+- **Custom Agent Plugins**: Drop a `.py` file exposing `register(registry, config)` into `plugins/` (see [plugins/README.md](plugins/README.md)).
+- **Rebuild Local Ledger**: Use **Settings → Rebuild Local Ledger** to wipe stale rows and cleanly re-scan local logs.
+- **Sanitized Backup & Migration**: Export/import a cross-platform `.zip` backup (Windows ↔ macOS) with API keys and webhook secrets stripped by default.
+
+<a id="en-privacy"></a>
+### 🔒 Privacy & Local-First Design
+
+- Strictly read-only access to local agent logs and SQLite stores — never modifies host binaries, shortcuts, or internal databases.
+- Zero telemetry: all analytics (`data/metrics.db`) and configs stay local.
+- Secrets (API keys, webhook URLs/tokens) are never logged and are automatically stripped by default when exporting backup `.zip` files.
+
+---
+
+## 📄 开源协议 / License
+
+Licensed under the [MIT License](LICENSE).

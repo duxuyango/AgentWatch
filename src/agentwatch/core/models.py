@@ -71,6 +71,9 @@ class QuotaBucket(BaseModel):
     time_remaining_percent: float | None = None
     pace_delta_percent: float | None = None
     pace_status: str | None = None  # fast | normal | ahead | None
+    observed_at: float | None = None
+    is_stale: bool = False
+    stale_reason: str | None = None
 
 
 class QuotaSourceOption(BaseModel):
@@ -85,6 +88,7 @@ class QuotaSnapshot(BaseModel):
     source_label: str = "未配置"
     buckets: list[QuotaBucket] = Field(default_factory=list)
     available_sources: list[QuotaSourceOption] = Field(default_factory=list)
+    observed_at: float | None = None
     updated_at: float = 0.0
     error: str | None = None
 

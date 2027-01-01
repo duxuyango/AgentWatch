@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 # Win32 SetThreadExecutionState flags
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
+WIN_ERROR_NO_SHUTDOWN_IN_PROGRESS = 1116
 
 
 def _win_subprocess_kwargs() -> dict[str, Any]:
@@ -24,12 +25,20 @@ def _win_subprocess_kwargs() -> dict[str, Any]:
 
 
 class WindowsPowerController:
-    """Cross-platform safe wrapper around Windows & macOS Keep-Awake, Shutdown, Sleep/Hibernate, and Cancel."""
+    """Cross-platform safe wrapper around Windows & macOS Keep-Awake, Shutdown, Sleep/Hibernate, and Cancel.
+
+    Uses in-app countdown deferral on both Windows and macOS so crashing or exiting AgentWatch
+    never leaves an orphaned OS-level shutdown timer behind. Actual OS power commands are only
+    executed at countdown expiry after final safety verification, and every subprocess exit code
+    is checked strictly.
+    """
 
     def __init__(self) -> None:
         self._keep_awake = False
         self._caffeinate_proc: subprocess.Popen[Any] | None = None
-        self._macos_shutdown_armed = False
+        self._deferred_shutdown_armed = False
+        self._os_shutdown_scheduled = False
+        self.last_error: str | None = None
 
     @property
     def keep_awake_active(self) -> bool:
@@ -79,110 +88,157 @@ class WindowsPowerController:
         return self._keep_awake
 
     def schedule_shutdown(self, seconds: int = 60, dry_run: bool = False) -> bool:
+        """Arm an in-app deferred shutdown countdown without leaving an orphaned OS timer."""
         sys_name = platform.system()
+        self.last_error = None
         if dry_run:
-            logger.info("[Dry-Run] Would schedule %s shutdown in %ss", sys_name, seconds)
+            logger.info("[Dry-Run] Would arm %s in-app shutdown countdown (%ss)", sys_name, seconds)
+            return True
+        if sys_name in ("Windows", "Darwin"):
+            self._deferred_shutdown_armed = True
+            logger.info("Armed %s in-app shutdown countdown (%ss)", sys_name, seconds)
+            return True
+        self.last_error = f"不支持的平台: {sys_name}"
+        return False
+
+    def execute_shutdown_now(self, dry_run: bool = False) -> bool:
+        """Execute final OS shutdown after in-app countdown expiry & final safety verification."""
+        sys_name = platform.system()
+        self.last_error = None
+        self._deferred_shutdown_armed = False
+        if dry_run:
+            logger.info("[Dry-Run] Would execute %s shutdown now", sys_name)
             return True
         if sys_name == "Windows":
             try:
-                subprocess.run(
+                res = subprocess.run(
                     [
                         "shutdown",
                         "/s",
                         "/t",
-                        str(max(10, int(seconds))),
+                        "5",
                         "/c",
-                        f"AgentWatch: 监控任务已结束或疑似停滞，电脑将在 {seconds} 秒后关机。",
+                        "AgentWatch: 监控任务已结束或疑似停滞，电脑即将关机。",
                     ],
+                    capture_output=True,
+                    text=True,
                     check=False,
                     **_win_subprocess_kwargs(),
                 )
-                return True
+                if res.returncode == 0:
+                    self._os_shutdown_scheduled = True
+                    return True
+                err = (res.stderr or res.stdout or "").strip() or f"exit code {res.returncode}"
+                self.last_error = err
+                logger.error("Windows shutdown failed (rc=%s): %s", res.returncode, err)
+                return False
             except Exception as exc:
-                logger.error("Failed to schedule Windows shutdown: %s", exc)
+                self.last_error = str(exc)
+                logger.error("Failed to execute Windows shutdown: %s", exc)
                 return False
         if sys_name == "Darwin":
-            # On macOS, countdown is managed inside ShutdownGuard so cancellation never needs sudo;
-            # execute_shutdown_now() triggers graceful System Events shutdown when countdown reaches 0.
-            self._macos_shutdown_armed = True
-            logger.info("Armed macOS graceful shutdown countdown (%ss)", seconds)
-            return True
+            try:
+                res = subprocess.run(
+                    ["osascript", "-e", 'tell application "System Events" to shut down'],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                if res.returncode == 0:
+                    return True
+                err = (res.stderr or res.stdout or "").strip() or f"exit code {res.returncode}"
+                self.last_error = err
+                logger.error("macOS shutdown failed (rc=%s): %s", res.returncode, err)
+                return False
+            except Exception as exc:
+                self.last_error = str(exc)
+                logger.error("Failed to execute macOS shutdown: %s", exc)
+                return False
+        self.last_error = f"不支持的平台: {sys_name}"
         return False
-
-    def execute_shutdown_now(self, dry_run: bool = False) -> bool:
-        """Execute immediate graceful shutdown on platforms where countdown is managed in-app (macOS)."""
-        sys_name = platform.system()
-        if sys_name != "Darwin":
-            return True
-        self._macos_shutdown_armed = False
-        if dry_run:
-            logger.info("[Dry-Run] Would execute macOS graceful shutdown via System Events")
-            return True
-        try:
-            subprocess.run(
-                ["osascript", "-e", 'tell application "System Events" to shut down'],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
-            return True
-        except Exception as exc:
-            logger.error("Failed to execute macOS shutdown: %s", exc)
-            return False
 
     def cancel_shutdown(self, dry_run: bool = False) -> bool:
         sys_name = platform.system()
+        self.last_error = None
+        self._deferred_shutdown_armed = False
         if dry_run:
             logger.info("[Dry-Run] Cancelled simulated shutdown")
-            self._macos_shutdown_armed = False
+            self._os_shutdown_scheduled = False
             return True
         if sys_name == "Windows":
             try:
-                subprocess.run(
+                res = subprocess.run(
                     ["shutdown", "/a"],
+                    capture_output=True,
+                    text=True,
                     check=False,
                     **_win_subprocess_kwargs(),
                 )
-                return True
+                if res.returncode == 0:
+                    self._os_shutdown_scheduled = False
+                    return True
+                if res.returncode == WIN_ERROR_NO_SHUTDOWN_IN_PROGRESS and not self._os_shutdown_scheduled:
+                    return True
+                err = (res.stderr or res.stdout or "").strip() or f"exit code {res.returncode}"
+                self.last_error = err
+                logger.warning("Failed to cancel Windows shutdown (rc=%s): %s", res.returncode, err)
+                return False
             except Exception as exc:
+                self.last_error = str(exc)
                 logger.warning("Failed to cancel Windows shutdown: %s", exc)
                 return False
         if sys_name == "Darwin":
-            self._macos_shutdown_armed = False
             logger.info("Cancelled armed macOS shutdown countdown")
             return True
+        self.last_error = f"不支持的平台: {sys_name}"
         return False
 
     def trigger_hibernate(self, dry_run: bool = False) -> bool:
         sys_name = platform.system()
+        self.last_error = None
         if dry_run:
             logger.info("[Dry-Run] Would trigger %s sleep/hibernate", sys_name)
             return True
         if sys_name == "Windows":
             try:
-                subprocess.run(
+                res = subprocess.run(
                     ["shutdown", "/h"],
+                    capture_output=True,
+                    text=True,
                     check=False,
                     **_win_subprocess_kwargs(),
                 )
-                return True
+                if res.returncode == 0:
+                    return True
+                err = (res.stderr or res.stdout or "").strip() or f"exit code {res.returncode}"
+                self.last_error = err
+                logger.error("Windows hibernate failed (rc=%s): %s", res.returncode, err)
+                return False
             except Exception as exc:
+                self.last_error = str(exc)
                 logger.error("Failed to hibernate on Windows: %s", exc)
                 return False
         if sys_name == "Darwin":
             try:
-                subprocess.run(
+                res = subprocess.run(
                     ["pmset", "sleepnow"],
                     check=False,
                     capture_output=True,
                     text=True,
                     timeout=10,
                 )
-                return True
+                if res.returncode == 0:
+                    return True
+                err = (res.stderr or res.stdout or "").strip() or f"exit code {res.returncode}"
+                self.last_error = err
+                logger.error("macOS sleepnow failed (rc=%s): %s", res.returncode, err)
+                return False
             except Exception as exc:
+                self.last_error = str(exc)
                 logger.error("Failed to trigger macOS sleepnow: %s", exc)
                 return False
+        self.last_error = f"不支持的平台: {sys_name}"
         return False
 
     def run_post_command(self, command: str, dry_run: bool = False, timeout: int = 30) -> tuple[bool, str]:

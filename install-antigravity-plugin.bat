@@ -9,7 +9,7 @@ if exist "%~dp0integrations\antigravity-plugin\plugin.json" set "SRC_DIR=%~dp0in
 if not defined SRC_DIR if exist "%~dp0agentwatch\plugin.json" set "SRC_DIR=%~dp0agentwatch"
 
 echo ============================================================
-echo   AgentWatch — 安装 Antigravity 官方侧边栏插件
+echo   AgentWatch — 安装 Antigravity 侧边栏扩展（基于官方插件规范）
 echo ============================================================
 echo.
 

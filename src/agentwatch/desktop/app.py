@@ -640,6 +640,11 @@ class DesktopApp:
                 self._hud_save_timer.cancel()
             except Exception:
                 pass
+        try:
+            if self.runtime.guard.snapshot().state == ShutdownState.COUNTDOWN:
+                self.runtime.guard.cancel_countdown()
+        except Exception:
+            pass
         self.runtime.power.set_keep_awake(False)
         if self._tray is not None:
             try:

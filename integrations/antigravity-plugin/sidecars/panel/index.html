@@ -344,6 +344,8 @@
       '纯监控模式': 'Monitor Only', '未配置': 'Not configured', '已防休眠': 'Keep-Awake',
       'DeepSeek 官方余额': 'DeepSeek Official Balance', '本地日志自动解析（零消耗）': 'Local Rollout Logs',
       '自动检测 (usage CLI)': 'Auto-Detect (usage CLI)', '全部平台已空闲': 'All agents idle',
+      '等待更新': 'Awaiting update', '已过重置时间，等待下次调用确认': 'Reset passed — awaiting next call',
+      '今日等效 API 估算': 'Today API-Equiv. Est.',
     };
     const PANEL_REGEX = [
       [/(\d+)\s*分钟前/g, '$1m ago'], [/(\d+)\s*小时前/g, '$1h ago'], [/(\d+)\s*天前/g, '$1d ago'],
@@ -558,7 +560,7 @@
       const cr = Number(d.cache_hit_rate || 0);
       document.getElementById('todayKpis').innerHTML = `
         <div class="kpi-tile"><div class="kpi-v mono">${fmtTok(d.today_tokens)}</div><div class="kpi-l">今日 Token</div></div>
-        <div class="kpi-tile"><div class="kpi-v mono ${costCls}">${fmtCost(d.today_cost)}</div><div class="kpi-l">${dailyBud.enabled ? `今日预算 ${dailyBud.percent}%` : '今日估算花费'}</div></div>
+        <div class="kpi-tile" title="按 pricing.yaml 折算的等效 API 成本估算；订阅套餐实际按月计费"><div class="kpi-v mono ${costCls}">${fmtCost(d.today_cost)}</div><div class="kpi-l">${dailyBud.enabled ? `今日预算 ${dailyBud.percent}%` : '今日等效 API 估算'}</div></div>
         <div class="kpi-tile"><div class="kpi-v mono ${cr >= 80 ? 'mint' : ''}">${cr.toFixed(1)}%</div><div class="kpi-l">缓存命中 · 省 ${fmtCost(d.cache_savings)}</div></div>
         <div class="kpi-tile"><div class="kpi-v mono">${fmtMins(d.active_minutes)} · ${d.message_count || 0}</div><div class="kpi-l">活跃时长 · 消息数</div></div>`;
 
@@ -626,22 +628,26 @@
       tools.forEach(t => {
         if (t.quotas && t.quotas.length) {
           t.quotas.forEach(b => {
-            const col = b.is_warning ? 'var(--amber)' : t.color;
-            const right = b.balance_text || (b.remaining_percent != null ? `剩 ${b.remaining_percent}%` : '—');
-            const tick = (b.remaining_percent != null && b.time_remaining_percent != null)
+            const stale = !!b.is_stale;
+            const col = stale ? 'var(--muted)' : (b.is_warning ? 'var(--amber)' : t.color);
+            const right = stale ? '等待更新' : (b.balance_text || (b.remaining_percent != null ? `剩 ${b.remaining_percent}%` : '—'));
+            const tick = (!stale && b.remaining_percent != null && b.time_remaining_percent != null)
               ? `<div class="pace-tick" style="left:${Math.max(2, Math.min(98, b.time_remaining_percent))}%;" title="时间节奏刻度：已过 ${b.elapsed_percent}%"></div>`
               : '';
-            const paceTag = b.pace_status === 'fast'
+            const paceTag = (!stale && b.pace_status === 'fast')
               ? ` <span class="tag stalled" style="font-size:9.5px;">偏快 +${Math.round(b.pace_delta_percent || 0)}%</span>`
               : '';
+            const subLine = stale
+              ? `<div class="q-sub">${b.stale_reason || '已过重置时间，等待下次调用确认'}</div>`
+              : (b.burn_forecast ? `<div class="q-sub" style="${b.will_exhaust_before_reset ? 'color:var(--amber);' : ''}">${b.burn_forecast}</div>` : '');
             qHtml.push(`
               <div class="q-row">
                 <div class="kv">
                   <span style="display:inline-flex;align-items:center;gap:6px;">${toolIcon(t.id, t.color, 13)}${t.display_name} · ${b.label}${paceTag}</span>
-                  <span class="mono" style="color:${b.is_warning ? 'var(--amber)' : 'var(--text)'};font-weight:600;">${right}</span>
+                  <span class="mono" style="color:${stale ? 'var(--muted)' : (b.is_warning ? 'var(--amber)' : 'var(--text)')};font-weight:600;">${right}</span>
                 </div>
-                ${b.remaining_percent != null ? `<div class="q-track"><div class="q-fill" style="width:${b.remaining_percent}%;background:${col};"></div>${tick}</div>` : ''}
-                ${b.burn_forecast ? `<div class="q-sub" style="${b.will_exhaust_before_reset ? 'color:var(--amber);' : ''}">${b.burn_forecast}</div>` : ''}
+                ${(!stale && b.remaining_percent != null) ? `<div class="q-track"><div class="q-fill" style="width:${b.remaining_percent}%;background:${col};"></div>${tick}</div>` : ''}
+                ${subLine}
               </div>`);
           });
         } else {

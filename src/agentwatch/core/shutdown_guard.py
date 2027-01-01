@@ -217,27 +217,40 @@ class ShutdownGuard:
         with self._lock:
             prev_reason = self._trigger_reason
             was_countdown = self._state == ShutdownState.COUNTDOWN
+            cancel_ok = True
             if was_countdown:
-                self._power.cancel_shutdown(dry_run=self._cfg.dry_run)
+                cancel_ok = self._power.cancel_shutdown(dry_run=self._cfg.dry_run) is not False
             self._power.set_keep_awake(False)
             self._cfg.enabled = False
             self._state = ShutdownState.MONITOR_ONLY
             self._debounce_started_at = None
             self._countdown_started_at = None
             self._trigger_reason = None
-            self._blocked_reason = None
+            self._blocked_reason = (
+                None
+                if cancel_ok
+                else f"取消系统关机命令失败（{getattr(self._power, 'last_error', '') or '请手动执行 shutdown /a 检查'}）"
+            )
             self._deadline_target_epoch = None
             self._armed_at_wall = None
             self._busy_reasons = []
             self._post_run_status = None
             if was_countdown:
                 reason_map = {"stall": "卡死预警", "deadline": "兜底时间", "idle": "任务空闲"}
-                pending_events.append((
-                    "countdown_cancelled",
-                    "已手动取消关机倒计时",
-                    f"原触发原因：{reason_map.get(prev_reason or '', '自动关机')}，已切回纯监控模式",
-                    "info",
-                ))
+                if cancel_ok:
+                    pending_events.append((
+                        "countdown_cancelled",
+                        "已手动取消关机倒计时",
+                        f"原触发原因：{reason_map.get(prev_reason or '', '自动关机')}，已切回纯监控模式",
+                        "info",
+                    ))
+                else:
+                    pending_events.append((
+                        "cancel_failed",
+                        "取消系统关机命令返回失败",
+                        self._blocked_reason or "请立即在终端检查并手动执行 shutdown /a",
+                        "danger",
+                    ))
             snap = self.snapshot()
         self._emit_events(pending_events)
         return snap
@@ -296,12 +309,18 @@ class ShutdownGuard:
             healthy_running_names: list[str] = []
             stalled_names: list[str] = []
             error_names: list[str] = []
+            stale_names: list[str] = []
+            stale_limit_sec = 300.0
 
             if pinned_id:
                 for pid in watched:
                     snap = activities.get(pid)
-                    if snap is not None and snap.status == ProviderStatus.ERROR:
+                    if snap is None:
+                        continue
+                    if snap.status == ProviderStatus.ERROR:
                         error_names.append(snap.display_name or pid)
+                    elif snap.updated_at > 0 and (wall_ts - snap.updated_at) > stale_limit_sec:
+                        stale_names.append(snap.display_name or pid)
                 for pid, snap in activities.items():
                     if snap.status != ProviderStatus.RUNNING:
                         continue
@@ -319,6 +338,11 @@ class ShutdownGuard:
                     snap = activities.get(pid)
                     if snap is None:
                         continue
+                    if snap.status == ProviderStatus.ERROR:
+                        error_names.append(snap.display_name or pid)
+                        continue
+                    if snap.updated_at > 0 and (wall_ts - snap.updated_at) > stale_limit_sec:
+                        stale_names.append(snap.display_name or pid)
                     if snap.status == ProviderStatus.RUNNING:
                         if ignored_set and snap.active_tasks:
                             effective_tasks = [t for t in snap.active_tasks if t.session_id not in ignored_set]
@@ -328,8 +352,6 @@ class ShutdownGuard:
                             stalled_names.append(snap.display_name or pid)
                         else:
                             healthy_running_names.append(snap.display_name or pid)
-                    elif snap.status == ProviderStatus.ERROR:
-                        error_names.append(snap.display_name or pid)
 
             self._stalled_providers = list(stalled_names)
             effective_healthy = list(healthy_running_names) + list(sys_busy)
@@ -345,6 +367,13 @@ class ShutdownGuard:
 
             # Active countdown handling
             if self._state == ShutdownState.COUNTDOWN:
+                # Fail-Safe during active countdown: abort immediately if any watched probe errors
+                # or all watched telemetry snapshots went stale (except explicit deadline override).
+                fail_safe_block = (
+                    self._cfg.fail_safe
+                    and self._trigger_reason != "deadline"
+                    and (bool(error_names) or bool(stale_names))
+                )
                 # Deadline countdown is never auto-aborted by running tasks (only manual cancel)
                 should_abort = False
                 if self._trigger_reason == "stall":
@@ -352,17 +381,48 @@ class ShutdownGuard:
                 elif self._trigger_reason == "idle":
                     should_abort = bool(effective_healthy or stalled_names)
 
-                if should_abort:
+                if fail_safe_block:
+                    cancel_ok = self._power.cancel_shutdown(dry_run=self._cfg.dry_run) is not False
+                    self._power.set_keep_awake(True)
+                    self._state = ShutdownState.BLOCKED
+                    self._debounce_started_at = None
+                    self._countdown_started_at = None
+                    self._trigger_reason = None
+                    self._post_run_status = None
+                    if error_names:
+                        reason = f"倒计时期间监测异常，已中止关机: {', '.join(error_names)}"
+                    else:
+                        reason = f"监控数据超时未更新，已暂停关机: {', '.join(stale_names)}"
+                    if not cancel_ok:
+                        reason += "（警告：取消系统关机命令失败，请手动执行 shutdown /a）"
+                    self._blocked_reason = reason
+                    pending_events.append((
+                        "blocked",
+                        "倒计时期间异常，已中止自动关机",
+                        reason,
+                        "danger" if not cancel_ok else "warning",
+                    ))
+                    snap_out = self.snapshot(ts, wall_now=wall_ts)
+                elif should_abort:
                     prev_reason = self._trigger_reason
-                    self._power.cancel_shutdown(dry_run=self._cfg.dry_run)
+                    cancel_ok = self._power.cancel_shutdown(dry_run=self._cfg.dry_run) is not False
                     self._power.set_keep_awake(True)
                     self._state = ShutdownState.ARMED
                     self._debounce_started_at = None
                     self._countdown_started_at = None
                     self._trigger_reason = None
-                    self._blocked_reason = None
+                    self._blocked_reason = (
+                        None if cancel_ok else "警告：取消系统关机命令失败，请手动执行 shutdown /a"
+                    )
                     self._post_run_status = None
-                    if prev_reason == "stall":
+                    if not cancel_ok:
+                        pending_events.append((
+                            "cancel_failed",
+                            "中止倒计时但系统取消关机失败",
+                            self._blocked_reason or "请手动检查系统关机状态",
+                            "danger",
+                        ))
+                    elif prev_reason == "stall":
                         pending_events.append((
                             "stall_recovered",
                             "任务恢复产出，已取消卡死关机",
@@ -380,22 +440,35 @@ class ShutdownGuard:
                 else:
                     elapsed = ts - (self._countdown_started_at or ts)
                     if elapsed >= self._active_countdown_seconds:
+                        exec_ok = True
                         if self._effective_action_mode == "hibernate":
-                            self._power.trigger_hibernate(dry_run=self._cfg.dry_run)
+                            exec_ok = self._power.trigger_hibernate(dry_run=self._cfg.dry_run) is not False
                         elif self._effective_action_mode == "shutdown":
                             exec_now = getattr(self._power, "execute_shutdown_now", None)
                             if callable(exec_now):
-                                exec_now(dry_run=self._cfg.dry_run)
-                        self._state = ShutdownState.EXECUTED
-                        act_lbl = {"shutdown": "自动关机", "hibernate": "自动休眠", "notify": "桌面提醒"}.get(
-                            self._effective_action_mode, "自动关机"
-                        )
-                        pending_events.append((
-                            "action_executed",
-                            f"已触发{act_lbl}",
-                            f"原因：{self._trigger_reason or 'idle'}{'（演练模式）' if self._cfg.dry_run else ''}",
-                            "danger",
-                        ))
+                                exec_ok = exec_now(dry_run=self._cfg.dry_run) is not False
+                        if exec_ok:
+                            self._state = ShutdownState.EXECUTED
+                            act_lbl = {"shutdown": "自动关机", "hibernate": "自动休眠", "notify": "桌面提醒"}.get(
+                                self._effective_action_mode, "自动关机"
+                            )
+                            pending_events.append((
+                                "action_executed",
+                                f"已触发{act_lbl}",
+                                f"原因：{self._trigger_reason or 'idle'}{'（演练模式）' if self._cfg.dry_run else ''}",
+                                "danger",
+                            ))
+                        else:
+                            err_detail = getattr(self._power, "last_error", None) or "系统电源命令返回非零退出码"
+                            self._state = ShutdownState.BLOCKED
+                            self._countdown_started_at = None
+                            self._blocked_reason = f"电源动作执行失败: {err_detail}"
+                            pending_events.append((
+                                "action_failed",
+                                "自动关机/休眠执行失败",
+                                self._blocked_reason,
+                                "danger",
+                            ))
                     snap_out = self.snapshot(ts, wall_now=wall_ts)
             elif self._state == ShutdownState.EXECUTED:
                 snap_out = self.snapshot(ts, wall_now=wall_ts)
@@ -427,15 +500,18 @@ class ShutdownGuard:
                 snap_out = self.snapshot(ts, wall_now=wall_ts)
                 alert_snap = snap_out
                 alert_cb = self._on_stall_countdown
-            elif error_names and self._cfg.fail_safe:
-                # Fail-Safe: block shutdown when any watched provider probe errored
+            elif (error_names or stale_names) and self._cfg.fail_safe:
+                # Fail-Safe: block shutdown when any watched provider probe errored or went stale
                 self._state = ShutdownState.BLOCKED
                 self._debounce_started_at = None
                 self._trigger_reason = None
-                self._blocked_reason = f"监测异常已暂停关机: {', '.join(error_names)}"
+                if error_names:
+                    self._blocked_reason = f"监测异常已暂停关机: {', '.join(error_names)}"
+                else:
+                    self._blocked_reason = f"监控数据超时未更新，已暂停关机: {', '.join(stale_names)}"
                 self._power.set_keep_awake(True)
                 if prev_state != ShutdownState.BLOCKED:
-                    pending_events.append(("blocked", "探针异常，已暂停自动关机", self._blocked_reason, "warning"))
+                    pending_events.append(("blocked", "探针异常或超时，已暂停自动关机", self._blocked_reason, "warning"))
                 snap_out = self.snapshot(ts, wall_now=wall_ts)
             else:
                 self._blocked_reason = None

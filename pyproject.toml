@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentwatch"
-version = "1.1.0"
+version = "1.1.1"
 description = "Local-first Windows & macOS desktop monitor, Token/Quota analytics dashboard, floating topbar capsule, and opt-in auto-shutdown guard for Antigravity, Codex, DSH, and more AI coding agents."
 readme = "README.md"
 license = "MIT"

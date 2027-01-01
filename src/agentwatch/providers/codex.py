@@ -126,10 +126,15 @@ class CodexProvider(BaseProvider):
                             info["model"] = str(p["model"])
 
                 # Read tail 96KB for active turn state, TPS, and latest rate_limits
-                if st.st_size > 98304:
-                    f.seek(st.st_size - 98304)
+                tail_size = 98304
+                offset = max(0, st.st_size - tail_size)
+                drop_first = False
+                if offset > 0:
+                    f.seek(offset - 1)
+                    drop_first = f.read(1) != b"\n"
+                f.seek(offset)
                 tail_lines = f.read().decode("utf-8", errors="ignore").splitlines()
-                if st.st_size > 98304 and tail_lines:
+                if drop_first and tail_lines:
                     tail_lines = tail_lines[1:]
 
             last_started_ord = -1
@@ -464,23 +469,24 @@ class CodexProvider(BaseProvider):
             QuotaSourceOption(id="none", label="不查额度", description="仅监控运行状态与 Token 用量"),
         ]
 
-    def _find_latest_rate_limits_sync(self) -> dict[str, Any] | None:
-        if self._latest_rate_limits is not None:
-            return self._latest_rate_limits
+    def _find_latest_rate_limits_sync(self) -> tuple[dict[str, Any] | None, float | None]:
         if not self.sessions_dir.exists():
-            return None
+            return self._latest_rate_limits, (self._latest_rate_limits_ts or None)
         rollouts = sorted(
             self.sessions_dir.rglob("rollout-*.jsonl"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )[:5]
+        newest_mtime = rollouts[0].stat().st_mtime if rollouts else 0.0
+        if self._latest_rate_limits is not None and newest_mtime <= self._latest_rate_limits_ts:
+            return self._latest_rate_limits, (self._latest_rate_limits_ts or None)
         for rpath in rollouts:
             tail = self._inspect_rollout_tail(rpath, time.time())
-            if tail["rate_limits"]:
+            if tail["rate_limits"] and tail["mtime"] >= self._latest_rate_limits_ts:
                 self._latest_rate_limits = tail["rate_limits"]
                 self._latest_rate_limits_ts = tail["mtime"]
-                return self._latest_rate_limits
-        return None
+                return self._latest_rate_limits, (self._latest_rate_limits_ts or None)
+        return self._latest_rate_limits, (self._latest_rate_limits_ts or None)
 
     async def probe_quota(self, config: AppConfig) -> QuotaSnapshot:
         qcfg = config.codex_quota
@@ -508,6 +514,7 @@ class CodexProvider(BaseProvider):
                         source_label="自定义命令",
                         buckets=buckets,
                         available_sources=sources,
+                        observed_at=now,
                         updated_at=now,
                     )
             except Exception as exc:
@@ -520,50 +527,61 @@ class CodexProvider(BaseProvider):
                     updated_at=now,
                 )
 
-        rl = await asyncio.to_thread(self._find_latest_rate_limits_sync)
+        rl, observed_at = await asyncio.to_thread(self._find_latest_rate_limits_sync)
         buckets: list[QuotaBucket] = []
         if isinstance(rl, dict):
-            primary = rl.get("primary")
-            if isinstance(primary, dict) and primary.get("used_percent") is not None:
-                used = float(primary["used_percent"])
+            def _make_bucket(bid: str, raw: dict[str, Any], default_win: int, default_weekly: bool) -> QuotaBucket:
+                used = float(raw["used_percent"])
                 rem = round(max(0.0, 100.0 - used), 1)
-                resets_at = float(primary["resets_at"]) if primary.get("resets_at") else None
-                wmin = int(primary.get("window_minutes") or 300)
-                wlabel = f"{wmin // 60} 小时窗口" if wmin >= 60 else f"{wmin} 分钟窗口"
-                cd = format_reset_countdown(resets_at, now)
-                buckets.append(
-                    QuotaBucket(
-                        id="primary",
+                resets_at = float(raw["resets_at"]) if raw.get("resets_at") else None
+                wmin = int(raw.get("window_minutes") or default_win)
+                if default_weekly and wmin >= 1440:
+                    wlabel = "7 天周额度"
+                elif wmin >= 60:
+                    wlabel = f"{wmin // 60} 小时窗口"
+                else:
+                    wlabel = f"{wmin} 分钟窗口"
+
+                is_expired = bool(resets_at is not None and resets_at <= now)
+                if is_expired:
+                    stale_msg = "已过重置时间，等待下次调用确认"
+                    return QuotaBucket(
+                        id=bid,
                         label=wlabel,
                         used_percent=round(used, 1),
-                        remaining_percent=rem,
+                        remaining_percent=None,
                         reset_at=resets_at,
                         window_minutes=wmin,
-                        forecast_text=cd or None,
-                        is_warning=rem <= config.low_quota_alert_percent,
+                        balance_text="等待更新",
+                        forecast_text=stale_msg,
+                        burn_forecast=stale_msg,
+                        is_warning=False,
+                        observed_at=observed_at,
+                        is_stale=True,
+                        stale_reason=stale_msg,
                     )
+                cd = format_reset_countdown(resets_at, now)
+                return QuotaBucket(
+                    id=bid,
+                    label=wlabel,
+                    used_percent=round(used, 1),
+                    remaining_percent=rem,
+                    reset_at=resets_at,
+                    window_minutes=wmin,
+                    forecast_text=cd or None,
+                    is_warning=rem <= config.low_quota_alert_percent,
+                    observed_at=observed_at,
+                    is_stale=False,
+                    stale_reason=None,
                 )
+
+            primary = rl.get("primary")
+            if isinstance(primary, dict) and primary.get("used_percent") is not None:
+                buckets.append(_make_bucket("primary", primary, 300, False))
 
             secondary = rl.get("secondary")
             if isinstance(secondary, dict) and secondary.get("used_percent") is not None:
-                used = float(secondary["used_percent"])
-                rem = round(max(0.0, 100.0 - used), 1)
-                resets_at = float(secondary["resets_at"]) if secondary.get("resets_at") else None
-                wmin = int(secondary.get("window_minutes") or 10080)
-                wlabel = "7 天周额度" if wmin >= 1440 else f"{wmin // 60} 小时窗口"
-                cd = format_reset_countdown(resets_at, now)
-                buckets.append(
-                    QuotaBucket(
-                        id="secondary",
-                        label=wlabel,
-                        used_percent=round(used, 1),
-                        remaining_percent=rem,
-                        reset_at=resets_at,
-                        window_minutes=wmin,
-                        forecast_text=cd or None,
-                        is_warning=rem <= config.low_quota_alert_percent,
-                    )
-                )
+                buckets.append(_make_bucket("secondary", secondary, 10080, True))
 
             plan = rl.get("plan_type")
             source_label = f"Codex {str(plan).capitalize()} 本地快照" if plan else "本地日志快照"
@@ -573,6 +591,7 @@ class CodexProvider(BaseProvider):
                 source_label=source_label,
                 buckets=buckets,
                 available_sources=sources,
+                observed_at=observed_at,
                 updated_at=now,
             )
 

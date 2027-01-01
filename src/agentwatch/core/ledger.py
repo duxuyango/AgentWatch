@@ -201,7 +201,53 @@ class MetricsLedger:
                     max(0, ev.message_count),
                 )
             )
+        # Track Codex sessions receiving authoritative token_usage_record (tur) rows so any
+        # provisional token_count (tc) rows from an earlier poll are atomically replaced.
+        codex_tur_sessions: set[str] = {
+            ev.session_id
+            for ev in events
+            if ev.provider_id == "codex" and ":tur:" in ev.event_id
+        }
+        codex_tc_sessions: set[str] = {
+            ev.session_id
+            for ev in events
+            if ev.provider_id == "codex" and ":tc:" in ev.event_id and ev.session_id not in codex_tur_sessions
+        }
+
         with self._lock, self._connect() as con:
+            existing_tur_sessions: set[str] = set()
+            if codex_tc_sessions:
+                placeholders = ",".join("?" for _ in codex_tc_sessions)
+                found = con.execute(
+                    f"""
+                    SELECT DISTINCT session_id FROM usage_events
+                    WHERE provider_id = 'codex'
+                      AND session_id IN ({placeholders})
+                      AND event_id LIKE 'codex:%:tur:%'
+                    """,
+                    tuple(codex_tc_sessions),
+                ).fetchall()
+                existing_tur_sessions = {str(r["session_id"]) for r in found}
+
+            if codex_tur_sessions:
+                con.executemany(
+                    """
+                    DELETE FROM usage_events
+                    WHERE provider_id = 'codex' AND session_id = ? AND event_id LIKE 'codex:%:tc:%'
+                    """,
+                    [(sid,) for sid in codex_tur_sessions],
+                )
+
+            skip_tc_sessions = codex_tur_sessions | existing_tur_sessions
+            if skip_tc_sessions:
+                rows = [
+                    r for r in rows
+                    if not (r[1] == "codex" and r[2] in skip_tc_sessions and ":tc:" in r[0])
+                ]
+
+            if not rows:
+                return 0
+
             con.executemany(
                 """
                 INSERT INTO usage_events (
@@ -229,6 +275,12 @@ class MetricsLedger:
                 rows,
             )
         return len(rows)
+
+    def clear_usage_events(self) -> int:
+        """Delete all usage_events rows cleanly so providers can rebuild exact historical stats."""
+        with self._lock, self._connect() as con:
+            cur = con.execute("DELETE FROM usage_events")
+            return int(cur.rowcount or 0)
 
     def record_tps_point(self, total_tps: float, by_provider: dict[str, float]) -> None:
         now = time.time()
@@ -1053,6 +1105,17 @@ class MetricsLedger:
                 b.time_remaining_percent = None
                 b.pace_delta_percent = None
                 b.pace_status = None
+
+                # Expired/stale bucket: never extrapolate burn rate or raise low-quota alerts
+                if b.is_stale or (b.reset_at is not None and float(b.reset_at) <= ts):
+                    b.is_stale = True
+                    b.is_warning = False
+                    b.will_exhaust_before_reset = False
+                    b.stale_reason = b.stale_reason or "已过重置时间，等待下次调用确认"
+                    b.burn_forecast = b.stale_reason
+                    if not b.balance_text:
+                        b.balance_text = "等待更新"
+                    continue
 
                 # Type A: Percentage window bucket
                 if b.remaining_percent is not None and b.used_percent is not None:

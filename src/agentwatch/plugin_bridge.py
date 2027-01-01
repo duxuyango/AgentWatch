@@ -92,17 +92,20 @@ async def build_standalone_snapshot() -> dict[str, Any]:
                     "remaining_percent": b.remaining_percent,
                     "used_percent": b.used_percent,
                     "balance_text": b.balance_text,
-                    "is_warning": bool(b.is_warning or b.will_exhaust_before_reset),
-                    "will_exhaust_before_reset": bool(b.will_exhaust_before_reset),
+                    "is_warning": False if b.is_stale else bool(b.is_warning or b.will_exhaust_before_reset),
+                    "will_exhaust_before_reset": False if b.is_stale else bool(b.will_exhaust_before_reset),
                     "burn_forecast": b.burn_forecast or b.forecast_text,
                     "forecast_text": b.forecast_text,
                     "elapsed_percent": b.elapsed_percent,
                     "time_remaining_percent": b.time_remaining_percent,
                     "pace_delta_percent": b.pace_delta_percent,
                     "pace_status": b.pace_status,
+                    "observed_at": b.observed_at or q.observed_at,
+                    "is_stale": bool(b.is_stale),
+                    "stale_reason": b.stale_reason,
                 }
             )
-            if b.remaining_percent is not None:
+            if b.remaining_percent is not None and not b.is_stale:
                 if min_quota_pct is None or b.remaining_percent < min_quota_pct:
                     min_quota_pct = b.remaining_percent
                     min_quota_label = f"{p.display_name} · {b.label}"
