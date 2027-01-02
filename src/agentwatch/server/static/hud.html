@@ -64,7 +64,27 @@
       background:
         radial-gradient(ellipse 80% 45% at 22% 0%, rgba(245, 177, 76, 0.14), transparent 65%),
         linear-gradient(180deg, #1d1b20 0%, #121318 100%);
-      border-color: rgba(245, 177, 76, 0.5);
+      border-color: rgba(245, 177, 76, 0.55);
+    }
+    .hud-shell.waiting {
+      background:
+        radial-gradient(ellipse 80% 45% at 22% 0%, rgba(250, 204, 21, 0.16), transparent 65%),
+        linear-gradient(180deg, #1e1c16 0%, #121318 100%);
+      border-color: rgba(250, 204, 21, 0.62);
+    }
+    .hud-shell.done-flash {
+      border-color: rgba(94, 234, 212, 0.72);
+      box-shadow: inset 0 1px 0 rgba(94, 234, 212, 0.25);
+    }
+    .dot.wait { background: #facc15; box-shadow: 0 0 8px rgba(250, 204, 21, 0.9); }
+    .cap-status.wait { color: #facc15; }
+    .tag.wait { background: rgba(250, 204, 21, 0.18); color: #facc15; }
+    .mode-pills { display: inline-flex; gap: 3px; background: rgba(255,255,255,0.04); padding: 2px; border-radius: 7px; border: 1px solid var(--border-soft); }
+    .mode-pill { border: none; background: transparent; color: var(--dim); font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 5px; cursor: pointer; font-family: inherit; }
+    .mode-pill.on { background: var(--mint-dim); color: var(--mint); }
+    .toast-pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
+      background: var(--mint-dim); color: var(--mint); font-size: 10.5px; font-weight: 650; white-space: nowrap;
     }
 
     /* ==================== 1. Ultra-Slim 36px Topbar Capsule ==================== */
@@ -389,7 +409,14 @@
       <div class="sec-card">
         <div class="sec-hd">
           <span>实时监控 · Antigravity / Codex / DSH</span>
-          <span class="mono" id="dropActiveHint">—</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div class="mode-pills" id="hudModePills" title="切换悬浮胶囊形态">
+              <button class="mode-pill" data-hmode="minimal">极简</button>
+              <button class="mode-pill" data-hmode="standard">标准</button>
+              <button class="mode-pill" data-hmode="multi">多工具</button>
+            </div>
+            <span class="mono" id="dropActiveHint">—</span>
+          </div>
         </div>
         <div id="dropToolsList"></div>
       </div>
@@ -407,6 +434,7 @@
   </div>
 
   <script src="/i18n.js"></script>
+  <script src="/js/format.js"></script>
   <script>
     let lastData = null;
     let isExpanded = false;
@@ -416,16 +444,13 @@
     let expandTimer = null;
     let collapseTimer = null;
     let dockTimer = null;
+    let prevRunningCount = 0;
+    let doneFlashUntil = 0;
 
     const shell = document.getElementById('hudShell');
     const chevSvg = document.getElementById('chevSvg');
     const toggleBtn = document.getElementById('toggleDropBtn');
-    const ACCENTS = {
-      mint: { primary: '#5eead4', dim: 'rgba(94, 234, 212, 0.14)' },
-      glacier: { primary: '#60a5fa', dim: 'rgba(96, 165, 250, 0.15)' },
-      titanium: { primary: '#e2e8f0', dim: 'rgba(226, 232, 240, 0.12)' },
-      amber: { primary: '#f5b14c', dim: 'rgba(245, 177, 76, 0.15)' },
-    };
+    const ACCENTS = window.AWFormat.ACCENTS;
     function applyAccent(id) {
       const t = ACCENTS[id] || ACCENTS.mint;
       document.documentElement.style.setProperty('--mint', t.primary);
@@ -433,35 +458,23 @@
       const blade = document.getElementById('hudBrandAccent');
       if (blade) blade.setAttribute('fill', t.primary);
     }
+    const fmtTok = window.AWFormat.fmtTok;
+    const fmtCost = window.AWFormat.fmtCost;
+    const fmtAgo = (ts) => window.AWFormat.fmtAgo(ts, true);
+    const toolIcon = window.AWFormat.toolIcon;
 
-    function fmtTok(n) {
-      const v = Number(n || 0);
-      if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\.00$/, '') + 'B';
-      if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-      if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
-      return String(Math.round(v));
-    }
-    function fmtCost(c) {
-      const v = Number(c || 0);
-      if (v === 0) return '$0.00';
-      return v >= 10 ? '$' + v.toFixed(2) : '$' + v.toFixed(3);
-    }
-    function fmtAgo(ts) {
-      if (window.AWI18N) return window.AWI18N.fmtAgo(ts, true);
-      if (!ts) return '暂无记录';
-      const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-      if (d < 60) return '刚刚';
-      if (d < 3600) return `${Math.floor(d / 60)}m 前`;
-      if (d < 86400) return `${Math.floor(d / 3600)}h 前`;
-      return `${Math.floor(d / 86400)}d 前`;
-    }
-    function toolIcon(id, color, size = 14) {
-      const k = (id || '').toLowerCase();
-      if (k.includes('antigravity')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${color}" style="flex-shrink:0;"><path d="M12 3L4 21h3.2l2.1-5h5.4l2.1 5H20L12 3zm-1.5 10L12 9.2 13.5 13h-3z"/></svg>`;
-      if (k.includes('codex')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" style="flex-shrink:0;"><circle cx="12" cy="12" r="4"/><path d="M12 2a5 5 0 0 1 4.3 2.5A5 5 0 0 1 21 9.5a5 5 0 0 1-1.4 4.8A5 5 0 0 1 17 21a5 5 0 0 1-5-1.4A5 5 0 0 1 6.7 21 5 5 0 0 1 3 14.5a5 5 0 0 1 1.4-4.8A5 5 0 0 1 7 3a5 5 0 0 1 5 1.4"/></svg>`;
-      if (k.includes('dsh')) return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" style="flex-shrink:0;"><polygon points="12 2 22 12 12 22 2 12 12 2"/></svg>`;
-      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" style="flex-shrink:0;"><circle cx="12" cy="12" r="8"/></svg>`;
-    }
+    document.querySelectorAll('[data-hmode]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const mode = btn.dataset.hmode;
+        await fetch('/api/v1/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hud: { mode } }),
+        });
+        refreshHud();
+      });
+    });
 
     function setDocked(dock) {
       if (isDocked === dock) return;
@@ -554,32 +567,51 @@
       }
       const sd = d.shutdown || {};
       const sp = d.speed || {};
+      const hudCfg = d.hud || { mode: 'standard', visible_fields: ['tps', 'quota', 'ctx', 'cost'], completion_toast: true };
+      const hudMode = hudCfg.mode || 'standard';
+      const visFields = new Set(Array.isArray(hudCfg.visible_fields) ? hudCfg.visible_fields : ['tps', 'quota', 'ctx', 'cost']);
+      document.querySelectorAll('[data-hmode]').forEach((b) => b.classList.toggle('on', b.dataset.hmode === hudMode));
+
       const isCd = sd.state === 'countdown';
       const isStalled = (d.stalled_count || 0) > 0;
+      const isWait = (d.waiting_count || 0) > 0;
       const isRun = (d.running_count || 0) > 0;
       const liveTps = Number(d.total_tps || 0);
       const dispTps = liveTps > 0 ? liveTps : Number(sp.display_tps || 0);
 
-      shell.classList.toggle('warn', isCd || isStalled || !!d.budget_alert);
+      if (prevRunningCount > 0 && !isRun && !isWait && hudCfg.completion_toast !== false) {
+        doneFlashUntil = Date.now() + 8000;
+      }
+      prevRunningCount = Number(d.running_count || 0);
+      const showDoneFlash = Date.now() < doneFlashUntil && !isRun && !isCd;
+
+      shell.classList.toggle('warn', isCd || isStalled || !!d.budget_alert || !!d.min_quota_warn);
+      shell.classList.toggle('waiting', isWait && !isCd && !isStalled);
+      shell.classList.toggle('done-flash', showDoneFlash);
 
       // 1. Slim Topbar Status & TPS
       const stWrap = document.getElementById('capStatus');
       const stDot = document.getElementById('capDot');
       const stTxt = document.getElementById('capStatusTxt');
-      stWrap.className = 'cap-status ' + (isCd || isStalled ? 'warn' : (isRun ? 'run' : ''));
-      stDot.className = 'dot ' + (isCd || isStalled ? 'warn' : (isRun ? 'run' : ''));
+      stWrap.className = 'cap-status ' + (isCd || isStalled ? 'warn' : (isWait ? 'wait' : (isRun ? 'run' : '')));
+      stDot.className = 'dot ' + (isCd || isStalled ? 'warn' : (isWait ? 'wait' : (isRun ? 'run' : '')));
       if (isCd) {
         const prefix = sd.trigger_reason === 'stall' ? '卡死' : (sd.trigger_reason === 'deadline' ? '兜底' : '关机');
         stTxt.textContent = `${prefix} ${sd.countdown_remaining_seconds}s`;
       } else if (isStalled) {
         stTxt.textContent = `停滞 ${d.stalled_count}`;
+      } else if (isWait) {
+        stTxt.textContent = `等待确认 ${d.waiting_count}`;
       } else if (isRun) {
         stTxt.textContent = `${d.running_count} 运行`;
+      } else if (showDoneFlash) {
+        stTxt.textContent = '✓ 已完成';
       } else {
         stTxt.textContent = '空闲';
       }
 
       const tpsChip = document.getElementById('capTps');
+      tpsChip.style.display = (hudMode === 'minimal' || !visFields.has('tps')) ? 'none' : '';
       tpsChip.className = 'tps-chip mono' + (liveTps > 0 ? ' live' : '');
       tpsChip.textContent = `${dispTps.toFixed(1)} t/s`;
 
@@ -587,23 +619,28 @@
       pBtn.className = 'cap-btn ' + (isCd ? 'warn' : (sd.enabled ? 'armed' : ''));
       pBtn.title = sd.enabled ? `自动关机已开：${sd.message || ''}` : '开启「跑完自动关机」';
 
-      // Slim 3-tool slots (AGY / CDX / DSH)
+      // Slim capsule slots adapted by mode: minimal | standard | multi
       const tools = d.tools || [];
-      document.getElementById('capTools').innerHTML = tools.slice(0, 3).map(t => {
+      const maxSlots = hudMode === 'minimal' ? 2 : (hudMode === 'multi' ? 4 : 3);
+      document.getElementById('capTools').innerHTML = tools.slice(0, maxSlots).map(t => {
         const tRun = t.status === 'running';
-        const q0 = (t.quotas && t.quotas[0]) || null;
+        const tWait = t.status === 'waiting';
+        const q0 = (t.quotas && t.quotas.find(b => !b.is_stale)) || (t.quotas && t.quotas[0]) || null;
         const ctxHot = t.context_percent != null && t.context_percent >= 88;
-        const warn = t.is_stalled || (q0 && q0.is_warning) || !!t.cache_drop_warning || ctxHot;
-        const val = t.is_stalled ? '停滞'
-          : (tRun ? (t.live_tps > 0 ? `${t.live_tps.toFixed(0)}/s` : '跑')
-          : (q0 && q0.remaining_percent != null ? `${Math.round(q0.remaining_percent)}%`
-          : (q0 && q0.balance_text ? q0.balance_text
-          : (t.context_percent != null && t.context_tokens > 0 ? `${Math.round(t.context_percent)}%` : ''))));
+        const warn = t.is_stalled || tWait || (q0 && q0.is_warning) || !!t.cache_drop_warning || ctxHot;
+        let val = '';
+        if (t.is_stalled) val = '停滞';
+        else if (tWait) val = '待确认';
+        else if (tRun && visFields.has('tps')) val = t.live_tps > 0 ? `${t.live_tps.toFixed(0)}/s` : '跑';
+        else if (visFields.has('quota') && q0 && !q0.is_stale && q0.remaining_percent != null) val = `${Math.round(q0.remaining_percent)}%`;
+        else if (visFields.has('quota') && q0 && q0.balance_text) val = q0.balance_text;
+        else if (visFields.has('ctx') && t.context_percent != null && t.context_tokens > 0) val = `CTX ${Math.round(t.context_percent)}%`;
         const tipParts = [t.display_name];
+        if (tWait && t.waiting_reason) tipParts.push(t.waiting_reason);
         if (t.context_percent != null && t.context_tokens > 0) tipParts.push(`CTX ${Math.round(t.context_percent)}%`);
         if (t.cache_drop_warning) tipParts.push(t.cache_drop_warning);
         return `<span class="mini-slot ${warn ? 'warn' : (tRun ? 'run' : '')}" title="${tipParts.join(' · ')}">
-          <span class="slot-dot" style="background:${warn ? 'var(--amber)' : (tRun ? 'var(--mint)' : t.color)};"></span>
+          <span class="slot-dot" style="background:${tWait ? '#facc15' : (warn ? 'var(--amber)' : (tRun ? 'var(--mint)' : t.color))};"></span>
           <span>${t.short_code || t.display_name.slice(0, 3)}</span>
           ${val ? `<span class="mono">${val}</span>` : ''}
         </span>`;
@@ -639,8 +676,10 @@
       document.getElementById('dropActiveHint').textContent = `${d.running_count || 0} / ${tools.length} 运行中`;
       document.getElementById('dropToolsList').innerHTML = tools.map(t => {
         const tRun = t.status === 'running';
-        const sub = t.is_stalled ? (t.stall_reason || '长时间无新输出')
-          : (t.project ? `${t.project}${t.model ? ' · ' + t.model : ''}` : (t.last_active_at ? fmtAgo(t.last_active_at) : '暂无近期任务'));
+        const tWait = t.status === 'waiting';
+        const sub = tWait ? (t.waiting_reason || '等待用户确认或输入')
+          : (t.is_stalled ? (t.stall_reason || '长时间无新输出')
+          : (t.project ? `${t.project}${t.model ? ' · ' + t.model : ''}` : (t.last_active_at ? fmtAgo(t.last_active_at) : '暂无近期任务')));
         const spArr = (t.sparkline_60m && t.sparkline_60m.length) ? t.sparkline_60m.slice(-12) : Array(12).fill(0);
         const padSp = Array(Math.max(0, 12 - spArr.length)).fill(0).concat(spArr);
         const bars = padSp.map((v, i) => {
@@ -648,7 +687,7 @@
           const h = val > 0 ? Math.max(20, Math.min(100, val)) : 12;
           return `<div class="mb ${val >= 55 ? 'on' : (val > 0 ? 'w' : '')}" style="height:${h}%;"></div>`;
         }).join('');
-        const tpsText = t.live_tps > 0 ? `${t.live_tps.toFixed(1)}/s` : (tRun ? (t.is_stalled ? '停滞' : '思考…') : '空闲');
+        const tpsText = tWait ? '待确认' : (t.live_tps > 0 ? `${t.live_tps.toFixed(1)}/s` : (tRun ? (t.is_stalled ? '停滞' : '思考…') : '空闲'));
         const hasCtx = t.context_percent != null && Number(t.context_tokens || 0) > 0;
         const ctxCls = hasCtx ? (t.context_percent >= 90 ? 'danger' : (t.context_percent >= 75 ? 'warn' : '')) : '';
         const ctxBadge = hasCtx
@@ -660,6 +699,8 @@
         const outBadge = (t.upstream_status && t.upstream_status.is_degraded)
           ? `<span class="tag outage" title="${t.upstream_status.incident_title || t.upstream_status.description || '上游异常'}">官方异常</span>`
           : '';
+        const statusCls = tWait ? 'wait' : (t.is_stalled ? 'stalled' : (tRun ? 'run' : ''));
+        const statusLbl = tWait ? '等待确认' : (t.is_stalled ? '疑似停滞' : (tRun ? '运行中' : '空闲'));
         return `
           <div class="tool-row">
             <div class="tool-left">
@@ -667,10 +708,10 @@
               <div style="min-width:0;">
                 <div class="tool-name-row" style="flex-wrap:wrap;">
                   <span>${t.display_name}</span>
-                  <span class="tag ${t.is_stalled ? 'stalled' : (tRun ? 'run' : '')}">${t.is_stalled ? '疑似停滞' : (tRun ? '运行中' : '空闲')}</span>
+                  <span class="tag ${statusCls}">${statusLbl}</span>
                   ${ctxBadge}${cacheBadge}${outBadge}
                 </div>
-                <div class="tool-sub" style="${t.is_stalled ? 'color:var(--amber);' : ''}" title="${sub}">${sub}</div>
+                <div class="tool-sub" style="${tWait ? 'color:#facc15;' : (t.is_stalled ? 'color:var(--amber);' : '')}" title="${sub}">${sub}</div>
               </div>
             </div>
             <div class="mini-bars">${bars}</div>

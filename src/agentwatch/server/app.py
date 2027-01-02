@@ -23,7 +23,8 @@ from agentwatch.actions.windows_shortcuts import create_windows_shortcut, get_sh
 from agentwatch.actions.windows_startup import get_startup_enabled, set_startup_enabled
 from agentwatch.core.backup import export_backup_zip, restore_backup_zip
 from agentwatch.core.branding import ACCENT_THEMES, get_accent_theme
-from agentwatch.core.config import ConfigManager, get_project_root
+from agentwatch.core.config import ConfigManager, get_project_root, get_resource_root
+from agentwatch.core.diagnostics import export_diagnostics_zip
 from agentwatch.core.discovery import LocalToolDetector
 from agentwatch.core.event_bus import EventBus
 from agentwatch.core.ledger import MetricsLedger
@@ -32,12 +33,29 @@ from agentwatch.core.notifier import NotificationDispatcher
 from agentwatch.core.pricing import PricingEngine
 from agentwatch.core.registry import PluginRegistry
 from agentwatch.core.scheduler import MonitorScheduler
+from agentwatch.core.secrets import get_secret_storage_backend
 from agentwatch.core.shutdown_guard import ShutdownGuard
 from agentwatch.core.status_radar import ServiceStatusRadar
 from agentwatch.providers import AntigravityProvider, CodexProvider, DshProvider
 
 logger = logging.getLogger(__name__)
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _resolve_static_dir() -> Path:
+    local = Path(__file__).resolve().parent / "static"
+    if (local / "index.html").exists():
+        return local
+    bundled = get_resource_root() / "agentwatch" / "server" / "static"
+    if (bundled / "index.html").exists():
+        return bundled
+    return local
+
+
+STATIC_DIR = _resolve_static_dir()
+
+
+class ProjectAliasesRequest(BaseModel):
+    aliases: dict[str, str] = {}
 
 
 class ShutdownToggleRequest(BaseModel):
@@ -172,6 +190,11 @@ class AgentWatchRuntime:
             "guard_events": self.ledger.get_guard_events(limit=25),
             "latest_report": self.ledger.get_latest_run_report(),
             "insights": self.ledger.get_efficiency_insights(days=7, provider_meta=meta),
+            "projects": self.ledger.get_project_analytics(
+                range_key="30d",
+                aliases=self.config_manager.config.project_aliases,
+                provider_meta=meta,
+            ),
             "shortcut_status": get_shortcut_status(),
             "accent_themes": list(ACCENT_THEMES.values()),
             "service_statuses": self.status_radar.statuses,
@@ -179,6 +202,8 @@ class AgentWatchRuntime:
             "degraded_services": self.status_radar.degraded_list(),
             "config": self.config_manager.config.model_dump(),
             "platform": platform.system().lower(),
+            "secret_backend": get_secret_storage_backend(),
+            "table_stats": self.ledger.get_table_stats(),
             "startup_registered": get_startup_enabled(),
             "loaded_external_plugins": self.registry.loaded_external_files,
             "last_activity_poll": self.scheduler.last_activity_poll,
@@ -200,7 +225,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 await rt.scheduler.stop()
             rt.power.set_keep_awake(False)
 
-    app = FastAPI(title="AgentWatch", version="1.1.1", lifespan=lifespan)
+    app = FastAPI(title="AgentWatch", version="1.2.0", lifespan=lifespan)
     app.state.runtime = rt
 
     @app.get("/")
@@ -214,6 +239,22 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
     @app.get("/i18n.js")
     async def i18n_js():
         return FileResponse(STATIC_DIR / "i18n.js", media_type="application/javascript")
+
+    @app.get("/css/{filename}")
+    async def static_css(filename: str):
+        safe_name = Path(filename).name
+        target = STATIC_DIR / "css" / safe_name
+        if not target.is_file():
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        return FileResponse(target, media_type="text/css")
+
+    @app.get("/js/{filename}")
+    async def static_js(filename: str):
+        safe_name = Path(filename).name
+        target = STATIC_DIR / "js" / safe_name
+        if not target.is_file():
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        return FileResponse(target, media_type="application/javascript")
 
     @app.get("/api/v1/bootstrap")
     async def bootstrap(
@@ -313,6 +354,46 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
     async def heatmap(year: int | None = Query(None)):
         return rt.ledger.get_year_heatmap(year=year)
 
+    @app.get("/api/v1/projects")
+    async def project_analytics(range_key: str = Query("30d", alias="range")):
+        return rt.ledger.get_project_analytics(
+            range_key=range_key,
+            aliases=rt.config_manager.config.project_aliases,
+            provider_meta=rt.scheduler.provider_meta_map(),
+        )
+
+    @app.put("/api/v1/projects/aliases")
+    async def update_project_aliases(
+        body: ProjectAliasesRequest,
+        range_key: str = Query("30d", alias="range"),
+    ):
+        cleaned = {
+            str(k).strip(): str(v).strip()
+            for k, v in (body.aliases or {}).items()
+            if str(k).strip() and str(v).strip() and str(k).strip() != str(v).strip()
+        }
+        rt.config_manager.update({"project_aliases": cleaned})
+        return rt.ledger.get_project_analytics(
+            range_key=range_key,
+            aliases=cleaned,
+            provider_meta=rt.scheduler.provider_meta_map(),
+        )
+
+    @app.get("/api/v1/diagnostics/export")
+    async def diagnostics_export():
+        data, filename = export_diagnostics_zip(
+            config_manager=rt.config_manager,
+            ledger=rt.ledger,
+            activities=rt.scheduler.activities,
+            quotas=rt.scheduler.quotas,
+            app_version="1.2.0",
+        )
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
     @app.get("/api/v1/sessions")
     async def list_sessions(
         limit: int = Query(50, ge=1, le=200),
@@ -365,6 +446,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
         acts = {k: v for k, v in rt.scheduler.activities.items() if k in display_ids}
         quotas = {k: v for k, v in rt.scheduler.quotas.items() if k in display_ids}
         running = [a for k, a in acts.items() if k in enabled_set and a.status.value == "running"]
+        waiting = [a for k, a in acts.items() if k in enabled_set and a.status.value == "waiting"]
         stalled = [a for a in running if a.is_stalled]
         total_tps = round(sum(a.live_tps for k, a in acts.items() if k in enabled_set), 1)
         tps_hist = rt.ledger.get_tps_history()
@@ -443,6 +525,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 "color": prov.color,
                 "enabled": pid in enabled_set,
                 "status": a.status.value if a else "idle",
+                "waiting_reason": a.waiting_reason if a else None,
                 "is_stalled": bool(a.is_stalled) if a else False,
                 "stall_reason": a.stall_reason if a else None,
                 "live_tps": round(a.live_tps, 1) if a else 0.0,
@@ -475,6 +558,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
         return {
             "engine_running": True,
             "running_count": len(running),
+            "waiting_count": len(waiting),
             "stalled_count": len(stalled),
             "total_tps": total_tps,
             "peak_tps": peak_tps,
@@ -503,6 +587,7 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
             "language": rt.config_manager.config.language,
             "mini_hud_enabled": bool(rt.config_manager.config.mini_hud_enabled),
             "hud_auto_dock": bool(rt.config_manager.config.hud_auto_dock),
+            "hud": rt.config_manager.config.hud.model_dump(),
             "service_statuses": rt.status_radar.statuses,
             "degraded_services": rt.status_radar.degraded_list(),
             "tools": tools_summary,
@@ -777,10 +862,13 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
     async def rebuild_ledger():
         cleared = rt.ledger.clear_usage_events()
         for prov in rt.registry.list_providers():
-            fc = getattr(prov, "_file_cache", None)
-            if isinstance(fc, dict):
-                fc.clear()
-        await rt.scheduler.poll_activity_once()
+            if hasattr(prov, "reset_cache"):
+                prov.reset_cache()
+            else:
+                fc = getattr(prov, "_file_cache", None)
+                if isinstance(fc, dict):
+                    fc.clear()
+        await rt.scheduler.poll_activity_once(force_full_scan=True)
         totals = rt.ledger.get_all_provider_tokens()
         rt.ledger.record_guard_event(
             "ledger_rebuilt",
@@ -864,12 +952,21 @@ def create_app(runtime: AgentWatchRuntime | None = None, start_scheduler: bool =
                 except Exception:
                     pass
 
-        if any(k in patch for k in ("accent_theme", "tray_icon_style", "hud_auto_dock", "language")):
+        if "hud" in patch:
+            cb = rt.window_callbacks.get("hud_style_sync")
+            if cb:
+                try:
+                    cb()
+                except Exception:
+                    pass
+
+        if any(k in patch for k in ("accent_theme", "tray_icon_style", "hud_auto_dock", "hud", "language")):
             await rt.event_bus.publish(
                 "config_updated",
                 {
                     "accent_theme": new_cfg.accent_theme,
                     "hud_auto_dock": new_cfg.hud_auto_dock,
+                    "hud": new_cfg.hud.model_dump(),
                     "language": new_cfg.language,
                 },
             )

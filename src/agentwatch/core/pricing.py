@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from .config import get_project_root
+from .config import get_project_root, get_resource_root
 
 
 _TIER_SUFFIX_RE = re.compile(r"-(?:xhigh|high|medium|low|minimal|lite|thinking)$", re.IGNORECASE)
@@ -46,7 +46,12 @@ class PricingEngine:
     """Estimates USD spend, cache savings, and model context limits from pricing.yaml."""
 
     def __init__(self, pricing_path: Path | None = None) -> None:
-        self.pricing_path = pricing_path or (get_project_root() / "pricing.yaml")
+        if pricing_path is not None:
+            self.pricing_path = pricing_path
+        else:
+            user_pricing = get_project_root() / "pricing.yaml"
+            bundled_pricing = get_resource_root() / "pricing.yaml"
+            self.pricing_path = user_pricing if user_pricing.exists() else (bundled_pricing if bundled_pricing.exists() else user_pricing)
         self._models: dict[str, dict[str, float]] = {}
         self._context_windows: dict[str, int] = dict(DEFAULT_CONTEXT_WINDOWS)
         self._default: dict[str, float] = {

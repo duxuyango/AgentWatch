@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import platform
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -7,10 +10,36 @@ from typing import Any
 import yaml
 
 from .models import AppConfig
+from .secrets import protect_config_dict, unprotect_config_dict
+
+
+def get_resource_root() -> Path:
+    """Resolve bundled read-only resources (PyInstaller _MEIPASS or editable source root)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and meipass:
+        return Path(meipass)
+    here = Path(__file__).resolve()
+    candidate = here.parents[3]
+    if (candidate / "pyproject.toml").exists():
+        return candidate
+    return Path.cwd()
 
 
 def get_project_root() -> Path:
-    """Resolve D:\\AgentWatch (or editable install root)."""
+    """Resolve writable app root (D:\\AgentWatch in dev, or executable / AppSupport dir when frozen)."""
+    env_root = os.environ.get("AGENTWATCH_HOME", "").strip()
+    if env_root:
+        p = Path(env_root).expanduser()
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        # On macOS inside .app/Contents/MacOS, store writable data in ~/Library/Application Support/AgentWatch
+        if platform.system() == "Darwin" and ".app/Contents/" in exe_dir.as_posix():
+            app_sup = Path.home() / "Library" / "Application Support" / "AgentWatch"
+            app_sup.mkdir(parents=True, exist_ok=True)
+            return app_sup
+        return exe_dir
     here = Path(__file__).resolve()
     # src/agentwatch/core/config.py -> project root is 4 levels up
     candidate = here.parents[3]
@@ -34,6 +63,8 @@ class ConfigManager:
         if self.config_path.exists():
             try:
                 raw = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
+                if isinstance(raw, dict):
+                    raw = unprotect_config_dict(raw)
                 cfg = AppConfig.model_validate(raw)
                 # Safety invariant: never arm auto-shutdown automatically on cold start
                 cfg.shutdown.enabled = False
@@ -45,7 +76,7 @@ class ConfigManager:
         return cfg
 
     def _save_unlocked(self, cfg: AppConfig) -> None:
-        dump_data = cfg.model_dump(mode="json")
+        dump_data = protect_config_dict(cfg.model_dump(mode="json"))
         # Persist shutdown.enabled as False so reboot never causes surprise shutdown
         if "shutdown" in dump_data:
             dump_data["shutdown"]["enabled"] = False

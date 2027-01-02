@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import get_project_root
-from .models import BudgetConfig, QuotaSnapshot, UsageEvent
+from .models import BudgetConfig, FileCursor, QuotaSnapshot, UsageEvent
 from .pricing import PricingEngine, normalize_model_name
 
 
@@ -152,18 +152,180 @@ class MetricsLedger:
                 """
             )
             con.execute("CREATE INDEX IF NOT EXISTS idx_run_reports_ts ON run_reports(created_at DESC)")
+            con.execute(
+                """
+                CREATE TABLE IF NOT EXISTS file_cursors (
+                    path TEXT PRIMARY KEY,
+                    provider_id TEXT NOT NULL DEFAULT 'codex',
+                    offset INTEGER NOT NULL DEFAULT 0,
+                    file_size INTEGER NOT NULL DEFAULT 0,
+                    modified_at REAL NOT NULL DEFAULT 0.0,
+                    session_id TEXT NOT NULL DEFAULT '',
+                    last_model TEXT NOT NULL DEFAULT 'gpt-6.2-sol',
+                    last_cwd TEXT NOT NULL DEFAULT '',
+                    last_total_in INTEGER NOT NULL DEFAULT 0,
+                    last_total_cached INTEGER NOT NULL DEFAULT 0,
+                    last_total_cwrite INTEGER NOT NULL DEFAULT 0,
+                    last_total_out INTEGER NOT NULL DEFAULT 0,
+                    last_total_reason INTEGER NOT NULL DEFAULT 0,
+                    has_tur INTEGER NOT NULL DEFAULT 0,
+                    line_count INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL DEFAULT 0.0
+                )
+                """
+            )
+            con.execute("CREATE INDEX IF NOT EXISTS idx_file_cursors_provider ON file_cursors(provider_id)")
+            con.execute(
+                """
+                CREATE TABLE IF NOT EXISTS daily_summary (
+                    day TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    project_name TEXT NOT NULL DEFAULT '',
+                    model_norm TEXT NOT NULL DEFAULT 'unknown',
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+                    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+                    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_tokens INTEGER NOT NULL DEFAULT 0,
+                    cost_usd REAL NOT NULL DEFAULT 0.0,
+                    cache_savings_usd REAL NOT NULL DEFAULT 0.0,
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    message_count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (day, provider_id, project_name, model_norm)
+                )
+                """
+            )
+            con.execute("CREATE INDEX IF NOT EXISTS idx_daily_summary_day ON daily_summary(day)")
+            con.execute("CREATE INDEX IF NOT EXISTS idx_daily_summary_provider ON daily_summary(provider_id, day)")
             # Non-destructive schema migration for ttft_ms on existing databases
             cols = {str(r["name"]) for r in con.execute("PRAGMA table_info(usage_events)").fetchall()}
             if "ttft_ms" not in cols:
                 con.execute("ALTER TABLE usage_events ADD COLUMN ttft_ms INTEGER NOT NULL DEFAULT 0")
+            # Backfill daily_summary on existing databases once if empty while usage_events has rows
+            ds_cnt = int(con.execute("SELECT COUNT(*) AS c FROM daily_summary").fetchone()["c"] or 0)
+            if ds_cnt == 0:
+                ue_cnt = int(con.execute("SELECT COUNT(*) AS c FROM usage_events").fetchone()["c"] or 0)
+                if ue_cnt > 0:
+                    self._rebuild_daily_summary_unlocked(con)
+
+    def _rebuild_daily_summary_unlocked(self, con: sqlite3.Connection, days: set[str] | None = None) -> None:
+        """Atomically refresh daily_summary for affected days (or entire table if days is None)."""
+        if days is None:
+            con.execute("DELETE FROM daily_summary")
+            con.execute(
+                """
+                INSERT INTO daily_summary (
+                    day, provider_id, project_name, model_norm,
+                    input_tokens, output_tokens, reasoning_tokens,
+                    cache_read_tokens, cache_write_tokens, total_tokens,
+                    cost_usd, cache_savings_usd, duration_ms, message_count
+                )
+                SELECT
+                    day, provider_id, project_name, model_norm,
+                    COALESCE(SUM(input_tokens), 0),
+                    COALESCE(SUM(output_tokens), 0),
+                    COALESCE(SUM(reasoning_tokens), 0),
+                    COALESCE(SUM(cache_read_tokens), 0),
+                    COALESCE(SUM(cache_write_tokens), 0),
+                    COALESCE(SUM(total_tokens), 0),
+                    COALESCE(SUM(cost_usd), 0.0),
+                    COALESCE(SUM(cache_savings_usd), 0.0),
+                    COALESCE(SUM(duration_ms), 0),
+                    COALESCE(SUM(message_count), 0)
+                FROM usage_events
+                GROUP BY day, provider_id, project_name, model_norm
+                """
+            )
+            return
+        if not days:
+            return
+        day_list = sorted(days)
+        placeholders = ",".join("?" for _ in day_list)
+        con.execute(f"DELETE FROM daily_summary WHERE day IN ({placeholders})", tuple(day_list))
+        con.execute(
+            f"""
+            INSERT INTO daily_summary (
+                day, provider_id, project_name, model_norm,
+                input_tokens, output_tokens, reasoning_tokens,
+                cache_read_tokens, cache_write_tokens, total_tokens,
+                cost_usd, cache_savings_usd, duration_ms, message_count
+            )
+            SELECT
+                day, provider_id, project_name, model_norm,
+                COALESCE(SUM(input_tokens), 0),
+                COALESCE(SUM(output_tokens), 0),
+                COALESCE(SUM(reasoning_tokens), 0),
+                COALESCE(SUM(cache_read_tokens), 0),
+                COALESCE(SUM(cache_write_tokens), 0),
+                COALESCE(SUM(total_tokens), 0),
+                COALESCE(SUM(cost_usd), 0.0),
+                COALESCE(SUM(cache_savings_usd), 0.0),
+                COALESCE(SUM(duration_ms), 0),
+                COALESCE(SUM(message_count), 0)
+            FROM usage_events
+            WHERE day IN ({placeholders})
+            GROUP BY day, provider_id, project_name, model_norm
+            """,
+            tuple(day_list),
+        )
+
+    def get_file_cursors(self, provider_id: str | None = None) -> dict[str, FileCursor]:
+        with self._lock, self._connect() as con:
+            if provider_id:
+                rows = con.execute("SELECT * FROM file_cursors WHERE provider_id = ?", (provider_id,)).fetchall()
+            else:
+                rows = con.execute("SELECT * FROM file_cursors").fetchall()
+        out: dict[str, FileCursor] = {}
+        for r in rows:
+            out[str(r["path"])] = FileCursor(
+                path=str(r["path"]),
+                provider_id=str(r["provider_id"]),
+                offset=int(r["offset"]),
+                file_size=int(r["file_size"]),
+                modified_at=float(r["modified_at"]),
+                session_id=str(r["session_id"]),
+                last_model=str(r["last_model"]),
+                last_cwd=str(r["last_cwd"]),
+                last_total_in=int(r["last_total_in"]),
+                last_total_cached=int(r["last_total_cached"]),
+                last_total_cwrite=int(r["last_total_cwrite"]),
+                last_total_out=int(r["last_total_out"]),
+                last_total_reason=int(r["last_total_reason"]),
+                has_tur=bool(r["has_tur"]),
+                line_count=int(r["line_count"]),
+                updated_at=float(r["updated_at"]),
+            )
+        return out
+
+    def get_table_stats(self) -> dict[str, int]:
+        """Return lightweight row counts for diagnostics."""
+        with self._lock, self._connect() as con:
+            return {
+                "usage_events": int(con.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0] or 0),
+                "daily_summary": int(con.execute("SELECT COUNT(*) FROM daily_summary").fetchone()[0] or 0),
+                "file_cursors": int(con.execute("SELECT COUNT(*) FROM file_cursors").fetchone()[0] or 0),
+                "quota_history": int(con.execute("SELECT COUNT(*) FROM quota_history").fetchone()[0] or 0),
+                "guard_events": int(con.execute("SELECT COUNT(*) FROM guard_events").fetchone()[0] or 0),
+                "run_reports": int(con.execute("SELECT COUNT(*) FROM run_reports").fetchone()[0] or 0),
+            }
 
     def ingest_events(self, events: list[UsageEvent]) -> int:
-        if not events:
+        return self.ingest_events_with_cursors(events, cursors=None)
+
+    def ingest_events_with_cursors(
+        self,
+        events: list[UsageEvent],
+        cursors: list[FileCursor] | None = None,
+    ) -> int:
+        if not events and not cursors:
             return 0
         rows = []
+        affected_days: set[str] = set()
         for ev in events:
             dt = datetime.fromtimestamp(ev.timestamp)
             day = dt.strftime("%Y-%m-%d")
+            affected_days.add(day)
             hour = dt.hour
             model_norm = normalize_model_name(ev.model)
             total = ev.total_tokens or (
@@ -230,6 +392,15 @@ class MetricsLedger:
                 existing_tur_sessions = {str(r["session_id"]) for r in found}
 
             if codex_tur_sessions:
+                placeholders = ",".join("?" for _ in codex_tur_sessions)
+                old_days = con.execute(
+                    f"""
+                    SELECT DISTINCT day FROM usage_events
+                    WHERE provider_id = 'codex' AND session_id IN ({placeholders}) AND event_id LIKE 'codex:%:tc:%'
+                    """,
+                    tuple(codex_tur_sessions),
+                ).fetchall()
+                affected_days.update(str(r["day"]) for r in old_days)
                 con.executemany(
                     """
                     DELETE FROM usage_events
@@ -245,41 +416,94 @@ class MetricsLedger:
                     if not (r[1] == "codex" and r[2] in skip_tc_sessions and ":tc:" in r[0])
                 ]
 
-            if not rows:
-                return 0
+            if rows:
+                con.executemany(
+                    """
+                    INSERT INTO usage_events (
+                        event_id, provider_id, session_id, project_name, model, model_norm,
+                        timestamp, day, hour, input_tokens, output_tokens, reasoning_tokens,
+                        cache_read_tokens, cache_write_tokens, total_tokens, cost_usd,
+                        cache_savings_usd, duration_ms, ttft_ms, message_count
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(event_id) DO UPDATE SET
+                        project_name = excluded.project_name,
+                        model = excluded.model,
+                        model_norm = excluded.model_norm,
+                        input_tokens = excluded.input_tokens,
+                        output_tokens = excluded.output_tokens,
+                        reasoning_tokens = excluded.reasoning_tokens,
+                        cache_read_tokens = excluded.cache_read_tokens,
+                        cache_write_tokens = excluded.cache_write_tokens,
+                        total_tokens = excluded.total_tokens,
+                        cost_usd = excluded.cost_usd,
+                        cache_savings_usd = excluded.cache_savings_usd,
+                        duration_ms = excluded.duration_ms,
+                        ttft_ms = CASE WHEN excluded.ttft_ms > 0 THEN excluded.ttft_ms ELSE usage_events.ttft_ms END,
+                        message_count = excluded.message_count
+                    """,
+                    rows,
+                )
 
-            con.executemany(
-                """
-                INSERT INTO usage_events (
-                    event_id, provider_id, session_id, project_name, model, model_norm,
-                    timestamp, day, hour, input_tokens, output_tokens, reasoning_tokens,
-                    cache_read_tokens, cache_write_tokens, total_tokens, cost_usd,
-                    cache_savings_usd, duration_ms, ttft_ms, message_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(event_id) DO UPDATE SET
-                    project_name = excluded.project_name,
-                    model = excluded.model,
-                    model_norm = excluded.model_norm,
-                    input_tokens = excluded.input_tokens,
-                    output_tokens = excluded.output_tokens,
-                    reasoning_tokens = excluded.reasoning_tokens,
-                    cache_read_tokens = excluded.cache_read_tokens,
-                    cache_write_tokens = excluded.cache_write_tokens,
-                    total_tokens = excluded.total_tokens,
-                    cost_usd = excluded.cost_usd,
-                    cache_savings_usd = excluded.cache_savings_usd,
-                    duration_ms = excluded.duration_ms,
-                    ttft_ms = CASE WHEN excluded.ttft_ms > 0 THEN excluded.ttft_ms ELSE usage_events.ttft_ms END,
-                    message_count = excluded.message_count
-                """,
-                rows,
-            )
+            if affected_days:
+                self._rebuild_daily_summary_unlocked(con, affected_days)
+
+            if cursors:
+                now_ts = time.time()
+                con.executemany(
+                    """
+                    INSERT INTO file_cursors (
+                        path, provider_id, offset, file_size, modified_at, session_id,
+                        last_model, last_cwd, last_total_in, last_total_cached,
+                        last_total_cwrite, last_total_out, last_total_reason,
+                        has_tur, line_count, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(path) DO UPDATE SET
+                        provider_id = excluded.provider_id,
+                        offset = excluded.offset,
+                        file_size = excluded.file_size,
+                        modified_at = excluded.modified_at,
+                        session_id = excluded.session_id,
+                        last_model = excluded.last_model,
+                        last_cwd = excluded.last_cwd,
+                        last_total_in = excluded.last_total_in,
+                        last_total_cached = excluded.last_total_cached,
+                        last_total_cwrite = excluded.last_total_cwrite,
+                        last_total_out = excluded.last_total_out,
+                        last_total_reason = excluded.last_total_reason,
+                        has_tur = excluded.has_tur,
+                        line_count = excluded.line_count,
+                        updated_at = excluded.updated_at
+                    """,
+                    [
+                        (
+                            c.path,
+                            c.provider_id,
+                            int(c.offset),
+                            int(c.file_size),
+                            float(c.modified_at),
+                            c.session_id,
+                            c.last_model,
+                            c.last_cwd,
+                            int(c.last_total_in),
+                            int(c.last_total_cached),
+                            int(c.last_total_cwrite),
+                            int(c.last_total_out),
+                            int(c.last_total_reason),
+                            1 if c.has_tur else 0,
+                            int(c.line_count),
+                            c.updated_at or now_ts,
+                        )
+                        for c in cursors
+                    ],
+                )
         return len(rows)
 
     def clear_usage_events(self) -> int:
-        """Delete all usage_events rows cleanly so providers can rebuild exact historical stats."""
+        """Delete all usage_events, daily_summary, and file_cursors rows cleanly for full ledger rebuild."""
         with self._lock, self._connect() as con:
             cur = con.execute("DELETE FROM usage_events")
+            con.execute("DELETE FROM daily_summary")
+            con.execute("DELETE FROM file_cursors")
             return int(cur.rowcount or 0)
 
     def record_tps_point(self, total_tps: float, by_provider: dict[str, float]) -> None:
@@ -458,10 +682,10 @@ class MetricsLedger:
         }
 
     def get_all_provider_tokens(self) -> dict[str, int]:
-        """Return cumulative total_tokens per provider (used by stall progress tracking)."""
+        """Return cumulative total_tokens per provider from materialized daily_summary."""
         with self._lock, self._connect() as con:
             rows = con.execute(
-                "SELECT provider_id, COALESCE(SUM(total_tokens), 0) AS tokens FROM usage_events GROUP BY provider_id"
+                "SELECT provider_id, COALESCE(SUM(total_tokens), 0) AS tokens FROM daily_summary GROUP BY provider_id"
             ).fetchall()
         return {str(r["provider_id"]): int(r["tokens"]) for r in rows}
 
@@ -1915,7 +2139,7 @@ class MetricsLedger:
 
         with self._lock, self._connect() as con:
             if not start_day:
-                first_row = con.execute("SELECT MIN(day) AS d FROM usage_events").fetchone()
+                first_row = con.execute("SELECT MIN(day) AS d FROM daily_summary").fetchone()
                 start_date = (
                     datetime.strptime(first_row["d"], "%Y-%m-%d").date()
                     if (first_row and first_row["d"])
@@ -1927,7 +2151,7 @@ class MetricsLedger:
             rows = con.execute(
                 """
                 SELECT day, provider_id, SUM(total_tokens) AS tokens, SUM(cost_usd) AS cost
-                FROM usage_events
+                FROM daily_summary
                 WHERE day >= ? AND day <= ?
                 GROUP BY day, provider_id
                 """,
@@ -1974,7 +2198,7 @@ class MetricsLedger:
                        SUM(total_tokens) AS tokens,
                        SUM(cost_usd) AS cost,
                        SUM(message_count) AS messages
-                FROM usage_events
+                FROM daily_summary
                 WHERE day >= ? AND day <= ?
                 GROUP BY day
                 """,
@@ -2547,6 +2771,139 @@ class MetricsLedger:
             "daily_breakdown": breakdown,
         }
 
+    def get_project_analytics(
+        self,
+        range_key: str = "30d",
+        aliases: dict[str, str] | None = None,
+        provider_meta: dict[str, dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Project/repo dimension analytics supporting multi-path alias merging."""
+        start_day, end_day = self._range_bounds(range_key)
+        where = []
+        params: list[Any] = []
+        if start_day:
+            where.append("day >= ?")
+            params.append(start_day)
+        if end_day:
+            where.append("day <= ?")
+            params.append(end_day)
+        where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+        alias_map = {str(k).strip(): str(v).strip() for k, v in (aliases or {}).items() if str(k).strip() and str(v).strip()}
+
+        with self._lock, self._connect() as con:
+            rows = con.execute(
+                f"""
+                SELECT
+                    CASE WHEN project_name = '' THEN '未分组工作区' ELSE project_name END AS raw_project,
+                    provider_id,
+                    model_norm,
+                    COUNT(DISTINCT session_id) AS sessions,
+                    COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
+                    COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
+                    COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                    COALESCE(SUM(cost_usd), 0.0) AS cost_usd,
+                    COALESCE(SUM(cache_savings_usd), 0.0) AS cache_savings_usd,
+                    COALESCE(SUM(message_count), 0) AS message_count,
+                    MAX(timestamp) AS last_active_at
+                FROM usage_events
+                {where_sql}
+                GROUP BY raw_project, provider_id, model_norm
+                """,
+                params,
+            ).fetchall()
+
+        buckets: dict[str, dict[str, Any]] = {}
+        raw_names_all: set[str] = set()
+        for r in rows:
+            raw_proj = str(r["raw_project"])
+            raw_names_all.add(raw_proj)
+            canon = alias_map.get(raw_proj, raw_proj)
+            b = buckets.get(canon)
+            if b is None:
+                b = {
+                    "project": canon,
+                    "raw_names": set(),
+                    "providers": set(),
+                    "models": defaultdict(int),
+                    "sessions": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cache_read_tokens": 0,
+                    "cache_write_tokens": 0,
+                    "tokens": 0,
+                    "cost_usd": 0.0,
+                    "cache_savings_usd": 0.0,
+                    "messages": 0,
+                    "last_active_at": 0.0,
+                }
+                buckets[canon] = b
+            b["raw_names"].add(raw_proj)
+            b["providers"].add(str(r["provider_id"]))
+            tok = int(r["total_tokens"] or 0)
+            b["models"][str(r["model_norm"])] += tok
+            b["sessions"] += int(r["sessions"] or 0)
+            b["input_tokens"] += int(r["input_tokens"] or 0)
+            b["output_tokens"] += int(r["output_tokens"] or 0)
+            b["cache_read_tokens"] += int(r["cache_read_tokens"] or 0)
+            b["cache_write_tokens"] += int(r["cache_write_tokens"] or 0)
+            b["tokens"] += tok
+            b["cost_usd"] += float(r["cost_usd"] or 0.0)
+            b["cache_savings_usd"] += float(r["cache_savings_usd"] or 0.0)
+            b["messages"] += int(r["message_count"] or 0)
+            b["last_active_at"] = max(b["last_active_at"], float(r["last_active_at"] or 0.0))
+
+        grand_tokens = sum(b["tokens"] for b in buckets.values())
+        grand_cost = round(sum(b["cost_usd"] for b in buckets.values()), 4)
+        grand_savings = round(sum(b["cache_savings_usd"] for b in buckets.values()), 4)
+
+        items: list[dict[str, Any]] = []
+        for b in sorted(buckets.values(), key=lambda x: (x["tokens"], x["cost_usd"]), reverse=True):
+            if b["tokens"] <= 0 and b["messages"] <= 0:
+                continue
+            in_side = b["input_tokens"] + b["cache_read_tokens"] + b["cache_write_tokens"]
+            hit_rate = round((b["cache_read_tokens"] / in_side) * 100.0, 1) if in_side > 0 else 0.0
+            top_model = max(b["models"].items(), key=lambda kv: kv[1])[0] if b["models"] else "—"
+            prov_list = [
+                {"id": pid, **self._provider_meta(pid, provider_meta)}
+                for pid in sorted(b["providers"])
+            ]
+            items.append(
+                {
+                    "project": b["project"],
+                    "raw_names": sorted(b["raw_names"]),
+                    "merged_count": len(b["raw_names"]),
+                    "tokens": b["tokens"],
+                    "share_percent": round((b["tokens"] / grand_tokens) * 100.0, 1) if grand_tokens > 0 else 0.0,
+                    "input_tokens": b["input_tokens"],
+                    "output_tokens": b["output_tokens"],
+                    "cache_read_tokens": b["cache_read_tokens"],
+                    "cache_hit_rate": hit_rate,
+                    "cost_usd": round(b["cost_usd"], 4),
+                    "cache_savings_usd": round(b["cache_savings_usd"], 4),
+                    "sessions": b["sessions"],
+                    "messages": b["messages"],
+                    "top_model": top_model,
+                    "providers": prov_list,
+                    "last_active_at": b["last_active_at"],
+                }
+            )
+
+        return {
+            "range": range_key,
+            "summary": {
+                "project_count": len(items),
+                "total_tokens": grand_tokens,
+                "total_cost": grand_cost,
+                "cache_savings": grand_savings,
+                "alias_count": len(alias_map),
+            },
+            "aliases": alias_map,
+            "raw_projects": sorted(raw_names_all),
+            "projects": items,
+        }
+
     def get_heatmap(self, weeks: int = 20) -> list[dict[str, Any]]:
         today = datetime.now().date()
         total_days = weeks * 7
@@ -2555,7 +2912,7 @@ class MetricsLedger:
             rows = con.execute(
                 """
                 SELECT day, SUM(total_tokens) AS tokens, SUM(cost_usd) AS cost
-                FROM usage_events
+                FROM daily_summary
                 WHERE day >= ? AND day <= ?
                 GROUP BY day
                 """,

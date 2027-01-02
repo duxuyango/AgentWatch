@@ -322,14 +322,16 @@ class ShutdownGuard:
                     elif snap.updated_at > 0 and (wall_ts - snap.updated_at) > stale_limit_sec:
                         stale_names.append(snap.display_name or pid)
                 for pid, snap in activities.items():
-                    if snap.status != ProviderStatus.RUNNING:
+                    if snap.status not in (ProviderStatus.RUNNING, ProviderStatus.WAITING):
                         continue
                     matched = [t for t in snap.active_tasks if t.session_id == pinned_id]
                     if not matched:
                         continue
                     t0 = matched[0]
                     label = f"{snap.display_name or pid} ({t0.title or t0.project_name or pinned_id[:8]})"
-                    if snap.is_stalled and self._cfg.stall_enabled:
+                    if snap.status == ProviderStatus.WAITING:
+                        healthy_running_names.append(f"{label} · {snap.waiting_reason or '等待用户确认'}")
+                    elif snap.is_stalled and self._cfg.stall_enabled:
                         stalled_names.append(label)
                     else:
                         healthy_running_names.append(label)
@@ -343,7 +345,16 @@ class ShutdownGuard:
                         continue
                     if snap.updated_at > 0 and (wall_ts - snap.updated_at) > stale_limit_sec:
                         stale_names.append(snap.display_name or pid)
-                    if snap.status == ProviderStatus.RUNNING:
+                    if snap.status == ProviderStatus.WAITING:
+                        if ignored_set and snap.active_tasks:
+                            effective_tasks = [t for t in snap.active_tasks if t.session_id not in ignored_set]
+                            if not effective_tasks:
+                                continue
+                        w_label = f"{snap.display_name or pid} ({snap.waiting_reason or '等待用户确认'})"
+                        healthy_running_names.append(w_label)
+                        if w_label not in self._busy_reasons:
+                            self._busy_reasons.append(w_label)
+                    elif snap.status == ProviderStatus.RUNNING:
                         if ignored_set and snap.active_tasks:
                             effective_tasks = [t for t in snap.active_tasks if t.session_id not in ignored_set]
                             if not effective_tasks:

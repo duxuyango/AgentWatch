@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 class ProviderStatus(str, Enum):
     RUNNING = "running"
+    WAITING = "waiting"
     IDLE = "idle"
     OFFLINE = "offline"
     ERROR = "error"
@@ -18,6 +19,7 @@ class TaskInfo(BaseModel):
     project_path: str = ""
     title: str = ""
     status: ProviderStatus = ProviderStatus.IDLE
+    waiting_reason: str | None = None
     model: str = ""
     tps: float = 0.0
     last_active_at: float = 0.0
@@ -34,6 +36,7 @@ class ActivitySnapshot(BaseModel):
     display_name: str
     color: str = "#438bff"
     status: ProviderStatus = ProviderStatus.IDLE
+    waiting_reason: str | None = None
     active_tasks: list[TaskInfo] = Field(default_factory=list)
     recent_tasks: list[TaskInfo] = Field(default_factory=list)
     live_tps: float = 0.0
@@ -187,6 +190,38 @@ class HotkeyConfig(BaseModel):
     toggle_shutdown: str = "Ctrl+Shift+P"
 
 
+class FileCursor(BaseModel):
+    """Persistent incremental byte-offset cursor for append-only log files."""
+
+    path: str
+    provider_id: str = "codex"
+    offset: int = 0
+    file_size: int = 0
+    modified_at: float = 0.0
+    session_id: str = ""
+    last_model: str = "gpt-6.2-sol"
+    last_cwd: str = ""
+    last_total_in: int = 0
+    last_total_cached: int = 0
+    last_total_cwrite: int = 0
+    last_total_out: int = 0
+    last_total_reason: int = 0
+    has_tur: bool = False
+    line_count: int = 0
+    updated_at: float = 0.0
+
+
+class HudConfig(BaseModel):
+    """Floating topbar capsule (HUD) customization settings."""
+
+    mode: str = "standard"  # minimal | standard | multi
+    click_through: bool = False
+    hide_on_fullscreen: bool = True
+    visible_fields: list[str] = Field(default_factory=lambda: ["tps", "quota", "ctx", "cost"])
+    monitor_positions: dict[str, list[int]] = Field(default_factory=dict)
+    completion_toast: bool = True
+
+
 class NotificationConfig(BaseModel):
     enabled: bool = False
     windows_toast: bool = True
@@ -194,7 +229,13 @@ class NotificationConfig(BaseModel):
     webhook_url: str = ""
     telegram_chat_id: str = ""
     events: list[str] = Field(
-        default_factory=lambda: ["shutdown_countdown", "stall_detected", "quota_warning", "budget_alert"]
+        default_factory=lambda: [
+            "shutdown_countdown",
+            "stall_detected",
+            "waiting_input",
+            "quota_warning",
+            "budget_alert",
+        ]
     )
     cooldown_minutes: int = Field(default=15, ge=1, le=240)
 
@@ -241,6 +282,7 @@ class AppConfig(BaseModel):
     enabled_providers: list[str] = Field(default_factory=lambda: ["antigravity", "codex"])
     activity_poll_seconds: int = Field(default=15, ge=3, le=300)
     quota_poll_seconds: int = Field(default=100, ge=15, le=1800)
+    history_scan_seconds: int = Field(default=300, ge=30, le=3600)
     port: int = Field(default=18765, ge=1024, le=65535)
     minimize_to_tray: bool = True
     launch_at_startup: bool = False
@@ -249,6 +291,7 @@ class AppConfig(BaseModel):
     hud_auto_dock: bool = False
     hud_x: int | None = None
     hud_y: int | None = None
+    hud: HudConfig = Field(default_factory=HudConfig)
     tray_icon_style: str = "brand"  # brand | gauge
     status_radar_enabled: bool = True
     accent_theme: str = "mint"  # mint | glacier | titanium | amber
@@ -261,4 +304,5 @@ class AppConfig(BaseModel):
     shutdown: ShutdownConfig = Field(default_factory=ShutdownConfig)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
     notifications: NotificationConfig = Field(default_factory=NotificationConfig)
+    project_aliases: dict[str, str] = Field(default_factory=dict)
     extra: dict[str, Any] = Field(default_factory=dict)

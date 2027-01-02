@@ -45,6 +45,7 @@ class MonitorScheduler:
         self.quotas: dict[str, QuotaSnapshot] = {}
         self.last_activity_poll: float = 0.0
         self.last_quota_poll: float = 0.0
+        self.last_history_scan: float = 0.0
         self.system_guard = SystemGuardMonitor()
         self.last_system_guard: dict[str, Any] = {
             "busy": False,
@@ -152,6 +153,28 @@ class MonitorScheduler:
             if ok:
                 self.ledger.record_guard_event("notification_sent", title, summary, level="warning", now=now)
 
+    async def _maybe_notify_waiting(self, pid: str, snap: ActivitySnapshot, now: float) -> None:
+        if self.notifier is None or snap.status != ProviderStatus.WAITING:
+            return
+        ncfg = self.config_manager.config.notifications
+        pname = snap.display_name or pid
+        reason = snap.waiting_reason or "等待用户确认或输入"
+        sid = snap.active_tasks[0].session_id if snap.active_tasks else pid
+        proj = snap.active_tasks[0].project_name if snap.active_tasks else ""
+        title = f"AgentWatch · {pname} 等待操作"
+        msg = f"{pname}" + (f" ({proj})" if proj else "") + f" 当前处于「{reason}」状态，需要你确认后才会继续执行。"
+        ok, summary = await self.notifier.notify(
+            ncfg,
+            event="waiting_input",
+            title=title,
+            message=msg,
+            level="warning",
+            dedupe_key=f"waiting:{pid}:{sid}",
+            now=now,
+        )
+        if ok:
+            self.ledger.record_guard_event("notification_sent", title, summary, level="info", now=now)
+
     async def _maybe_notify_quota(self, pid: str, q: QuotaSnapshot, now: float) -> None:
         if self.notifier is None:
             return
@@ -176,6 +199,28 @@ class MonitorScheduler:
             )
             if ok:
                 self.ledger.record_guard_event("notification_sent", title, summary, level="warning", now=now)
+
+    async def _maybe_notify_waiting(self, pid: str, snap: ActivitySnapshot, now: float) -> None:
+        if self.notifier is None or snap.status != ProviderStatus.WAITING:
+            return
+        ncfg = self.config_manager.config.notifications
+        pname = snap.display_name or pid
+        reason = snap.waiting_reason or "等待用户确认或输入"
+        sid = snap.active_tasks[0].session_id if snap.active_tasks else pid
+        proj = snap.active_tasks[0].project_name if snap.active_tasks else ""
+        title = f"AgentWatch · {pname} 等待操作"
+        msg = f"{pname}" + (f" ({proj})" if proj else "") + f" 当前处于「{reason}」状态，需要你确认后才会继续执行。"
+        ok, summary = await self.notifier.notify(
+            ncfg,
+            event="waiting_input",
+            title=title,
+            message=msg,
+            level="warning",
+            dedupe_key=f"waiting:{pid}:{sid}",
+            now=now,
+        )
+        if ok:
+            self.ledger.record_guard_event("notification_sent", title, summary, level="info", now=now)
 
     def update_stall_state(
         self,
@@ -250,10 +295,14 @@ class MonitorScheduler:
         enabled = set(self.config_manager.config.enabled_providers)
         return [p for p in self.registry.list_providers() if p.id in enabled]
 
-    async def poll_activity_once(self) -> dict[str, ActivitySnapshot]:
+    async def poll_activity_once(self, force_full_scan: bool = False) -> dict[str, ActivitySnapshot]:
         providers = self.active_providers()
         enabled_ids = {p.id for p in providers}
         now = time.time()
+        hist_interval = max(30, int(self.config_manager.config.history_scan_seconds))
+        do_full_scan = force_full_scan or self.last_history_scan <= 0.0 or (now - self.last_history_scan) >= hist_interval
+        if do_full_scan:
+            self.last_history_scan = now
 
         # Drop stale snapshots for disabled providers
         for pid in list(self.activities.keys()):
@@ -275,9 +324,18 @@ class MonitorScheduler:
                     updated_at=now,
                 )
             try:
-                events = await asyncio.wait_for(p.collect_usage_events(), timeout=60.0)
-                if events:
-                    self.ledger.ingest_events(events)
+                if hasattr(p, "collect_usage_with_cursors"):
+                    db_cursors = self.ledger.get_file_cursors(p.id)
+                    events, updated_cursors = await asyncio.wait_for(
+                        p.collect_usage_with_cursors(cursors=db_cursors, active_only=not do_full_scan),
+                        timeout=60.0,
+                    )
+                    if events or updated_cursors:
+                        self.ledger.ingest_events_with_cursors(events, updated_cursors)
+                else:
+                    events = await asyncio.wait_for(p.collect_usage_events(), timeout=60.0)
+                    if events:
+                        self.ledger.ingest_events(events)
             except Exception as exc:
                 logger.warning("Usage collection failed for %s: %r", p.id, exc)
             return p.id, snap
@@ -301,6 +359,8 @@ class MonitorScheduler:
                         t.context_percent = cinfo["context_percent"]
             self.update_stall_state(pid, snap, token_totals.get(pid, 0), now)
             self.activities[pid] = snap
+            if snap.status == ProviderStatus.WAITING:
+                await self._maybe_notify_waiting(pid, snap, now=now)
             tps_map[pid] = snap.live_tps
             total_tps += snap.live_tps
 
@@ -376,12 +436,15 @@ class MonitorScheduler:
             }
             tools_out = []
             running_cnt = 0
+            waiting_cnt = 0
             for pid in cfg.enabled_providers:
                 a = self.activities.get(pid)
                 q = self.quotas.get(pid)
                 p = self.registry.get_provider(pid)
                 if a and a.status == ProviderStatus.RUNNING:
                     running_cnt += 1
+                elif a and a.status == ProviderStatus.WAITING:
+                    waiting_cnt += 1
                 q_list = []
                 if q:
                     for b in q.buckets[:2]:
@@ -392,12 +455,14 @@ class MonitorScheduler:
                             "id": b.id, "label": b.label, "short": short_win or b.label[:3],
                             "remaining_percent": b.remaining_percent, "balance_text": b.balance_text,
                             "elapsed_percent": b.elapsed_percent, "pace_status": b.pace_status,
+                            "is_stale": b.is_stale, "stale_reason": b.stale_reason,
                         })
                 tools_out.append({
                     "id": pid,
                     "short_code": short_codes.get(pid, pid[:3].upper()),
                     "display_name": p.display_name if p else pid,
                     "status": a.status.value if a else "idle",
+                    "waiting_reason": a.waiting_reason if a else None,
                     "is_stalled": bool(a.is_stalled) if a else False,
                     "live_tps": round(a.live_tps, 1) if a else 0.0,
                     "ttft_ms": int(a.ttft_ms) if a else 0,
@@ -411,6 +476,7 @@ class MonitorScheduler:
                 "updated_at": ts,
                 "engine_running": True,
                 "running_count": running_cnt,
+                "waiting_count": waiting_cnt,
                 "total_tps": round(sum(a.live_tps for a in self.activities.values()), 1),
                 "speed": sp,
                 "today_tokens": int(kpi.get("total_tokens", 0)),

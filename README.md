@@ -74,6 +74,9 @@
 
 #### 1. 多工具实时指挥台与可信遥测
 - **内置深度适配与一键发现**：默认深度适配 **Antigravity**、**Codex**、**DSH**，并支持一键扫描本机已安装的 **Claude Code**、**GitHub Copilot**、**Cursor**、**Gemini CLI** 及 `plugins/` 扩展插件，支持自定义勾选显示泳道。
+- **「等待用户确认 (`Waiting`)」状态识别**：自动识别命令审批、补丁授权、用户问答等等待态，独立标黄提示并支持桌面/手机提醒，同时**不会误判为卡死**或误触发空闲自动关机。
+- **增量文件游标与日汇总引擎**：持久化每份会话日志的字节偏移游标（安全处理断行、截断与轮转，与事件入库同事务提交）+ SQLite `daily_summary` 物化日汇总表 + 高/中/低三层轮询调度，常驻 CPU 与磁盘写入极低。
+- **项目维度（Project / Repo）分析与路径合并**：独立「项目维度分析」视图，按仓库统计 Token、缓存命中率、等效 API 成本、缓存节省与会话数，并支持把同一项目的多个 Worktree / 分支路径合并归类。
 - **实时速率、延迟与上下文体检**：独立「实时速率」卡片展示 `tok/s`、近 5 分钟 `TPM`、首字响应延迟 **TTFT**、活跃 **Subagent 子代理数**、渐变速率微图及按模型速率拆分；实时展示上下文窗口占用（`CTX XX%`），连续多轮大上下文缓存命中跌破 `40%` 自动提示 **「缓存骤降」**。
 - **严谨 Token 账本与成本标注**：
   - Codex 跨轮询周期事务级去重（权威 `token_usage_record` 自动替换临时 `token_count`），确保一次性导入、增量导入与重复导入结果严格一致；
@@ -101,7 +104,7 @@
 
 #### 4. 原生 Windows / macOS 桌面体验与三端同步
 - **原生桌面壳**：Windows 使用内置 WebView2，macOS 使用原生 Cocoa WKWebView（Apple Silicon & Intel 均兼容）。
-- **超薄顶栏悬浮胶囊（HUD）**：`432×36px` 圆角胶囊悬停/点击展开三工具速览卡，支持拖动位置记忆、点击外部自动收起与**贴顶 6px 微光条自动隐藏**（macOS 自动避让顶部菜单栏高度）。
+- **超薄顶栏悬浮胶囊（HUD 进阶版）**：支持 **极简 / 标准 / 多工具** 三档形态实时切换、**鼠标穿透模式**（按住 `Alt` 临时解锁拖动）、**全屏/游戏自动隐藏**、多显示器独立位置记忆、低额度/等待确认呼吸变色、任务完成轻提示与**贴顶 6px 微光条自动隐藏**（macOS 自动避让顶部菜单栏高度）。
 - **Antigravity 侧边栏扩展（基于官方插件规范）**：遵循 Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` 规范独立开发，内置于 `integrations/antigravity-plugin/`，Windows / macOS 自动识别 `.venv` 路径，桌面端未启动也能通过 24h 增量桥接实时展示三工具状态。
 - **原生细节打磨**：**中 / 英文双语界面一键切换**（顶栏 `EN / 中文` 按钮、设置与命令面板同步联动主窗口 + 顶栏胶囊 + 侧边栏扩展 + CLI `--lang en`）、4 套 Signal 信号强调色（薄荷青 / 冰川蓝 / 钛银白 / 琥珀金）多端同步、Windows 托盘动态油表图标 & 全局快捷键、macOS 一键生成带 `.icns` 图标的 **`~/Desktop/AgentWatch.app` / `~/Applications/AgentWatch.app`** 与 **`LaunchAgent` 开机自启**、`Ctrl+K` / `⌘K` 命令面板、**纯本地中英双语 PNG 战绩分享卡导出**、一键脱敏 `.zip` 备份与换机还原。
 
@@ -109,9 +112,9 @@
 ### 📦 快速开始
 
 #### Windows 10 / 11
-- **环境要求**：Windows 10 / 11（内置 WebView2 运行时）+ Python 3.11+
-- **下载安装**：
-  1. 前往 GitHub Releases 下载 **`AgentWatch-v1.1.1-win64.zip`** 并解压到任意目录（例如 `D:\AgentWatch`）。
+- **方式 A（推荐，免装 Python）**：前往 [GitHub Releases](https://github.com/duxuyango/AgentWatch/releases) 直接下载 **`AgentWatch-v1.2.0-Setup.exe`**（双击一键安装）或 **`AgentWatch-v1.2.0-Portable-win64.zip`**（免安装绿色便携版）。
+- **方式 B（轻量源码版，需 Python 3.11+）**：
+  1. 下载 **`AgentWatch-v1.2.0-win64.zip`** 并解压到任意目录（例如 `D:\AgentWatch`）。
   2. 双击 **`setup.bat`**（或直接双击 **`start.bat`**）—— 脚本会自动创建独立 `.venv` 虚拟环境、安装依赖并启动 AgentWatch。
   3. 启动后可在 **「偏好设置 → 桌面体验」** 一键创建带专属 `.ico` 图标的桌面 / 开始菜单快捷方式。
 
@@ -124,9 +127,9 @@ cd AgentWatch
 
 <a id="zh-macos"></a>
 #### 🍎 macOS 快速开始（Apple Silicon & Intel）
-- **环境要求**：macOS 12+（自带 Cocoa WebKit）+ Python 3.11+（建议 `brew install python@3.12`）
-- **下载安装**：
-  1. 前往 GitHub Releases 下载 **`AgentWatch-v1.1.1-macos.zip`** 并解压到任意目录（例如 `~/AgentWatch`）。
+- **方式 A（推荐，免装 Python）**：前往 [GitHub Releases](https://github.com/duxuyango/AgentWatch/releases) 下载 **`AgentWatch-v1.2.0-macOS.dmg`**，拖入 `Applications` 双击即用。
+- **方式 B（轻量源码版，需 Python 3.11+）**：
+  1. 下载 **`AgentWatch-v1.2.0-macos.zip`** 并解压到任意目录（例如 `~/AgentWatch`）。
   2. 打开终端进入该目录执行一键安装并启动：
      ```bash
      cd ~/AgentWatch
@@ -181,7 +184,7 @@ Windows 使用 `.\aw.bat`，macOS 使用 `./aw.sh`（也可在虚拟环境中直
 
 - **严格本地只读**：仅以只读方式解析本机 AI 工具会话日志与数据库，绝不修改任何宿主应用文件、配置或进程内存。
 - **数据不出本机**：统计账本（`data/metrics.db`）与配置（`data/config.yaml`）全部保存在本机目录；除你主动配置并开启的外部额度接口、官方状态页雷达与手机 Webhook 推送外，不发起任何联网请求。
-- **凭据隔离**：Webhook Token 与 API Key 永不写入日志、错误提示或默认脱敏备份包；冷启动与备份还原后自动关机开关始终强制重置为关闭状态。
+- **凭据隔离与一键脱敏诊断**：API Key 与 Webhook 凭据在 Windows 下自动使用 **Windows DPAPI** 加密保存、在 macOS 下自动存入 **macOS Keychain**，绝不明文落盘；设置内置 **「导出脱敏诊断包 (.zip)」**，自动清除用户名、家目录与密钥后用于安全排查问题；冷启动与备份还原后自动关机开关始终强制重置为关闭状态。
 
 ### 🧪 运行测试
 
@@ -235,7 +238,10 @@ When running long or overnight jobs across **Antigravity**, **Codex**, **DSH (De
 <a id="en-features"></a>
 ### 🚀 Key Features
 
-- **Multi-Agent Live Telemetry**: Native read-only monitoring for **Antigravity**, **Codex**, and **DSH (DeepSeek Harness)**, plus auto-discovery for **Claude Code**, **GitHub Copilot**, **Cursor**, **Gemini CLI**, and drop-in Python plugins (`plugins/`).
+- **Multi-Agent Live Telemetry & Incremental Engine**: Native read-only monitoring for **Antigravity**, **Codex**, and **DSH**, plus auto-discovery for **Claude Code**, **GitHub Copilot**, **Cursor**, **Gemini CLI**, and `plugins/`. Uses persistent **byte-offset file cursors** (handling partial lines & log rotation atomically), a materialized SQLite **`daily_summary`** rollup table, and tiered polling intervals for near-zero idle CPU.
+- **Explicit `Waiting` (User Action Required) State**: Detects pending command/patch approvals and user-input prompts, displays a dedicated gold **`Waiting`** indicator, fires optional desktop/webhook alerts, and never false-triggers stall shutdown or idle countdown while waiting on you.
+- **Project / Repo Dimension Analytics**: Dedicated **Projects** tab ranking repos by tokens, cache hit rate, API-equivalent spend, cache savings, and sessions — with 1-click **Merge Paths** alias rules for multi-branch/worktree workflows.
+- **Floating Topbar Capsule HUD Pro**: Switch live between **Minimal / Standard / Multi-Tool** capsule modes, enable **Click-Through** (hold `Alt` to drag), **Fullscreen / Game Auto-Hide**, per-monitor saved positions, status-reactive glow, completion micro-toast, and **6px edge auto-dock**.
 - **Speed, Latency & Context Health**: Dedicated Live Speed card (`tok/s`, `TPM`, **TTFT**, active **Subagent** count), per-tool **Context Window % (`CTX XX%`)**, and automatic **Cache-Drop Alerts**.
 - **Trustworthy Ledger & Cost Clarity**:
   - Transactional deduplication for Codex rollout events so one-shot, incremental, and repeated imports always agree;
@@ -251,13 +257,12 @@ When running long or overnight jobs across **Antigravity**, **Codex**, **DSH (De
 ### 📦 Quick Start
 
 #### Windows 10 / 11
-- **Prerequisites**: Windows 10 / 11 (WebView2 built-in) + Python 3.11+
-- Download & unzip **`AgentWatch-v1.1.1-win64.zip`**, then double-click **`setup.bat`** (or **`start.bat`**).
-- Inside **Settings → Desktop**, click once to create Desktop / Start Menu shortcuts with the custom `.ico` icon.
+- **Option A (Recommended, No Python Required)**: Download **`AgentWatch-v1.2.0-Setup.exe`** or **`AgentWatch-v1.2.0-Portable-win64.zip`** from [GitHub Releases](https://github.com/duxuyango/AgentWatch/releases).
+- **Option B (Source / venv, Python 3.11+)**: Download & unzip **`AgentWatch-v1.2.0-win64.zip`**, then double-click **`setup.bat`** (or **`start.bat`**).
 
 #### 🍎 macOS (Apple Silicon & Intel)
-- **Prerequisites**: macOS 12+ (Cocoa WebKit built-in) + Python 3.11+ (`brew install python@3.12`)
-- Download & unzip **`AgentWatch-v1.1.1-macos.zip`** (or clone this repo), then run:
+- **Option A (Recommended, No Python Required)**: Download **`AgentWatch-v1.2.0-macOS.dmg`** from [GitHub Releases](https://github.com/duxuyango/AgentWatch/releases) and drag `AgentWatch.app` into `Applications`.
+- **Option B (Source / venv, Python 3.11+)**: Download & unzip **`AgentWatch-v1.2.0-macos.zip`** (or clone this repo), then run:
   ```bash
   cd ~/AgentWatch
   chmod +x setup.sh start.sh start_dev.sh aw.sh install-antigravity-plugin.sh
@@ -303,7 +308,7 @@ Every polling cycle also atomically updates `data/state.json` for SwiftBar, Sket
 
 - Strictly read-only access to local agent logs and SQLite stores — never modifies host binaries, shortcuts, or internal databases.
 - Zero telemetry: all analytics (`data/metrics.db`) and configs stay local.
-- Secrets (API keys, webhook URLs/tokens) are never logged and are automatically stripped by default when exporting backup `.zip` files.
+- Secrets (API keys, webhook URLs/tokens) are protected at rest via **Windows DPAPI** / **macOS Keychain**, never logged, and automatically stripped in backup `.zip` files and **1-click Sanitized Diagnostics (`AgentWatch-diagnostics-*.zip`)**.
 
 ---
 

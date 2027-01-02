@@ -52,7 +52,9 @@
 
 ## ✨ Key Features
 
-- **Multi-Agent Live Telemetry**: Native read-only monitoring for **Antigravity**, **Codex**, and **DSH (DeepSeek Harness)**, plus auto-discovery for **Claude Code**, **GitHub Copilot**, **Cursor**, **Gemini CLI**, and drop-in Python plugins (`plugins/`).
+- **Multi-Agent Live Telemetry & Incremental Engine**: Native read-only monitoring for **Antigravity**, **Codex**, and **DSH (DeepSeek Harness)**, plus auto-discovery for **Claude Code**, **GitHub Copilot**, **Cursor**, **Gemini CLI**, and drop-in Python plugins (`plugins/`). Uses persistent **byte-offset file cursors** (atomic with SQLite writes), a materialized **`daily_summary`** rollup table, and tiered polling for minimal idle CPU.
+- **Explicit `Waiting` (User Action Required) State & Project Analytics**: Detects pending command/patch approvals & input prompts without falsely triggering stall/idle shutdown, and adds a dedicated **Projects** analytics view with multi-path/worktree merging.
+- **Floating Topbar Capsule HUD Pro**: **Minimal / Standard / Multi-Tool** modes, **Click-Through** (hold `Alt` to drag), **Fullscreen / Game Auto-Hide**, per-monitor position memory, status-reactive glow, completion toast, and **6px edge auto-dock**.
 - **Speed, Latency & Context Health**: Dedicated Live Speed card (`tok/s`, `TPM`, **TTFT**, active **Subagent** count), per-tool **Context Window % (`CTX XX%`)**, and automatic **Cache-Drop Alerts**.
 - **Trustworthy Ledger & Cost Clarity**:
   - Transactional deduplication for Codex rollout events so one-shot, incremental, and repeated imports always agree;
@@ -69,13 +71,13 @@
 ## 📦 Quick Start
 
 ### Windows 10 / 11
-- **Prerequisites**: Windows 10 / 11 (WebView2 built-in) + Python 3.11+
-- Download & unzip **`AgentWatch-v1.1.1-win64.zip`**, then double-click **`setup.bat`** (or **`start.bat`**).
+- **No Python Required**: Download **`AgentWatch-v1.2.0-Setup.exe`** or **`AgentWatch-v1.2.0-Portable-win64.zip`** from Releases.
+- **Source / venv (Python 3.11+)**: Download & unzip **`AgentWatch-v1.2.0-win64.zip`**, then double-click **`setup.bat`** (or **`start.bat`**).
 - Optional: Run **`install-antigravity-plugin.bat`** to install the Antigravity sidebar extension.
 
 ### 🍎 macOS (Apple Silicon & Intel)
-- **Prerequisites**: macOS 12+ (Cocoa WebKit built-in) + Python 3.11+ (`brew install python@3.12`)
-- Download & unzip **`AgentWatch-v1.1.1-macos.zip`** (or clone this repo), then run:
+- **No Python Required**: Download **`AgentWatch-v1.2.0-macOS.dmg`** from Releases and drag to `Applications`.
+- **Source / venv (Python 3.11+)**: Download & unzip **`AgentWatch-v1.2.0-macos.zip`** (or clone this repo), then run:
   ```bash
   cd ~/AgentWatch
   chmod +x setup.sh start.sh start_dev.sh aw.sh install-antigravity-plugin.sh
@@ -107,7 +109,7 @@ Every polling cycle also atomically updates `data/state.json` for SwiftBar, Sket
 
 - Strictly read-only access to local agent logs and SQLite stores — never modifies host binaries, shortcuts, or internal databases.
 - Zero telemetry: all analytics (`data/metrics.db`) and configs stay local.
-- Secrets (API keys, webhook URLs/tokens) are never logged and are automatically stripped by default when exporting backup `.zip` files.
+- Secrets (API keys, webhook URLs/tokens) are protected at rest via **Windows DPAPI** / **macOS Keychain**, never logged, and automatically scrubbed in backups and **1-click Sanitized Diagnostics (.zip)**.
 
 ## 📄 License
 

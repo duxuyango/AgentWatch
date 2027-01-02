@@ -63,6 +63,7 @@ async def build_standalone_snapshot() -> dict[str, Any]:
 
     acts_map = {}
     running_count = 0
+    waiting_count = 0
     total_tps = 0.0
     min_quota_pct: float | None = None
     min_quota_label = ""
@@ -77,6 +78,8 @@ async def build_standalone_snapshot() -> dict[str, Any]:
             acts_map[p.id] = act
             if act.status.value == "running":
                 running_count += 1
+            elif act.status.value == "waiting":
+                waiting_count += 1
             total_tps += act.live_tps
 
         q_list = []
@@ -125,6 +128,7 @@ async def build_standalone_snapshot() -> dict[str, Any]:
                 "color": p.color,
                 "enabled": p.id in enabled_set,
                 "status": act.status.value if act else "idle",
+                "waiting_reason": act.waiting_reason if act else None,
                 "is_stalled": False,
                 "stall_reason": None,
                 "live_tps": round(act.live_tps, 1) if act else 0.0,
@@ -164,6 +168,7 @@ async def build_standalone_snapshot() -> dict[str, Any]:
     return {
         "engine_running": False,
         "running_count": running_count,
+        "waiting_count": waiting_count,
         "stalled_count": 0,
         "total_tps": round(total_tps, 1),
         "peak_tps": float(speed.get("peak_tps", 0.0)),

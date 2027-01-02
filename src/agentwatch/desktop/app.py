@@ -120,10 +120,113 @@ def _apply_native_window_icon(win: Any, accent_color: str = "#5eead4") -> None:
 
 
 HUD_WIDTH = 432
+HUD_MODE_WIDTHS = {"minimal": 286, "standard": 432, "multi": 500}
 HUD_COLLAPSED_H = 36
-HUD_EXPANDED_H = 440
+HUD_EXPANDED_H = 468
 HUD_DOCK_W = 240
 HUD_DOCK_H = 6
+
+
+def _get_hwnd(win: Any) -> int:
+    if platform.system() != "Windows" or win is None:
+        return 0
+    try:
+        native = getattr(win, "native", None)
+        if native is not None and hasattr(native, "Handle"):
+            return int(native.Handle.ToInt64())
+        return int(ctypes.windll.user32.FindWindowW(None, str(getattr(win, "title", ""))))
+    except Exception:
+        return 0
+
+
+def _apply_hud_click_through(win: Any, enabled: bool) -> None:
+    """Toggle Windows WS_EX_TRANSPARENT click-through on the floating HUD window."""
+    if platform.system() != "Windows" or win is None:
+        return
+    try:
+        hwnd = _get_hwnd(win)
+        if not hwnd:
+            return
+        GWL_EXSTYLE = -20
+        WS_EX_LAYERED = 0x00080000
+        WS_EX_TRANSPARENT = 0x00000020
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        if enabled:
+            new_style = style | WS_EX_LAYERED | WS_EX_TRANSPARENT
+        else:
+            new_style = style & ~WS_EX_TRANSPARENT
+        if new_style != style:
+            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
+    except Exception as exc:
+        logger.debug("HUD click-through toggle skipped: %s", exc)
+
+
+def _is_foreground_fullscreen(exclude_hwnds: set[int]) -> bool:
+    """Detect fullscreen games / videos on Windows so the floating HUD auto-hides."""
+    if platform.system() != "Windows":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        fg = int(user32.GetForegroundWindow() or 0)
+        if not fg or fg in exclude_hwnds:
+            return False
+        # Skip desktop / taskbar shell windows
+        cls_buf = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(fg, cls_buf, 64)
+        if cls_buf.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", ctypes.c_uint)]
+
+        wrect = RECT()
+        if not user32.GetWindowRect(fg, ctypes.byref(wrect)):
+            return False
+        hmon = user32.MonitorFromWindow(fg, 2)  # MONITOR_DEFAULTTONEAREST
+        if not hmon:
+            return False
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            return False
+        mr = mi.rcMonitor
+        return (
+            wrect.left <= mr.left + 2
+            and wrect.top <= mr.top + 2
+            and wrect.right >= mr.right - 2
+            and wrect.bottom >= mr.bottom - 2
+        )
+    except Exception:
+        return False
+
+
+def _monitor_key_for_point(x: int, y: int) -> str:
+    """Build a stable monitor identifier for multi-monitor HUD position memory."""
+    if platform.system() == "Windows":
+        try:
+            class POINT(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+            class RECT(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", ctypes.c_uint)]
+
+            user32 = ctypes.windll.user32
+            hmon = user32.MonitorFromPoint(POINT(x, y), 2)
+            if hmon:
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                    mr = mi.rcMonitor
+                    return f"{mr.left},{mr.top},{mr.right - mr.left}x{mr.bottom - mr.top}"
+        except Exception:
+            pass
+    return "primary"
 
 
 def _escape_applescript_str(text: str) -> str:
@@ -162,6 +265,7 @@ class DesktopApp:
         self._hud_visible: bool = bool(self.runtime.config_manager.config.mini_hud_enabled)
         self._hud_expanded: bool = False
         self._hud_docked: bool = False
+        self._hud_hidden_by_fullscreen: bool = False
         self._hud_restored_pos: tuple[int, int] = (24, 4)
         self._hud_save_timer: threading.Timer | None = None
         self._hotkeys = WindowsHotkeyManager()
@@ -184,6 +288,7 @@ class DesktopApp:
             "hud_dock": self._dock_hud,
             "hud_undock": self._undock_hud,
             "hud_dock_sync": self._sync_hud_dock_mode,
+            "hud_style_sync": self._sync_hud_style,
             "theme_changed": self._on_theme_changed,
             "hotkeys_reload": self._reload_hotkeys,
         }
@@ -261,13 +366,64 @@ class DesktopApp:
 
         def _commit() -> None:
             try:
-                self.runtime.config_manager.update({"hud_x": x, "hud_y": y})
+                mkey = _monitor_key_for_point(x, y)
+                cur_map = dict(self.runtime.config_manager.config.hud.monitor_positions or {})
+                cur_map[mkey] = [x, y]
+                self.runtime.config_manager.update({
+                    "hud_x": x,
+                    "hud_y": y,
+                    "hud": {"monitor_positions": cur_map},
+                })
             except Exception:
                 pass
 
         self._hud_save_timer = threading.Timer(0.8, _commit)
         self._hud_save_timer.daemon = True
         self._hud_save_timer.start()
+
+    def _hud_collapsed_width(self) -> int:
+        mode = getattr(self.runtime.config_manager.config.hud, "mode", "standard")
+        return HUD_MODE_WIDTHS.get(mode, HUD_WIDTH)
+
+    def _sync_hud_style(self) -> None:
+        if self._hud_window is None:
+            return
+        hud_cfg = self.runtime.config_manager.config.hud
+        _apply_hud_click_through(self._hud_window, bool(hud_cfg.click_through))
+        if self._hud_visible and not self._hud_expanded and not self._hud_docked:
+            try:
+                w = self._hud_collapsed_width()
+                self._hud_window.resize(w, HUD_COLLAPSED_H)
+                _apply_native_rounded_corners(self._hud_window, radius_css=18)
+            except Exception:
+                pass
+
+    def _hud_fullscreen_guard_loop(self) -> None:
+        """Auto-hide HUD during fullscreen games/videos and release click-through when Alt is held."""
+        while not self._exiting.is_set():
+            try:
+                if self._hud_window is not None and self._hud_visible:
+                    hud_cfg = self.runtime.config_manager.config.hud
+                    # Alt key temporarily unlocks click-through so user can drag or click the capsule
+                    if hud_cfg.click_through and platform.system() == "Windows":
+                        alt_down = bool(ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000)
+                        _apply_hud_click_through(self._hud_window, not alt_down)
+                    if hud_cfg.hide_on_fullscreen:
+                        excl = {_get_hwnd(self._hud_window), _get_hwnd(self._window)}
+                        is_fs = _is_foreground_fullscreen(excl)
+                        if is_fs and not self._hud_hidden_by_fullscreen:
+                            self._hud_hidden_by_fullscreen = True
+                            self._hud_window.hide()
+                        elif not is_fs and self._hud_hidden_by_fullscreen:
+                            self._hud_hidden_by_fullscreen = False
+                            self._hud_window.show()
+                            _apply_native_rounded_corners(self._hud_window, radius_css=self._hud_radius())
+                    elif self._hud_hidden_by_fullscreen:
+                        self._hud_hidden_by_fullscreen = False
+                        self._hud_window.show()
+            except Exception:
+                pass
+            self._exiting.wait(1.5)
 
     def _hud_radius(self) -> int:
         if self._hud_docked:
@@ -302,7 +458,7 @@ class DesktopApp:
             rx, ry = self._hud_restored_pos
             min_y = 28 if platform.system() == "Darwin" else 4
             self._hud_window.move(max(0, rx), max(min_y, ry))
-            self._hud_window.resize(HUD_WIDTH, HUD_COLLAPSED_H)
+            self._hud_window.resize(self._hud_collapsed_width(), HUD_COLLAPSED_H)
             _apply_native_rounded_corners(self._hud_window, radius_css=18)
         except Exception:
             pass
@@ -323,7 +479,7 @@ class DesktopApp:
             self._undock_hud()
         self._hud_expanded = True
         try:
-            self._hud_window.resize(HUD_WIDTH, HUD_EXPANDED_H)
+            self._hud_window.resize(max(HUD_WIDTH, self._hud_collapsed_width()), HUD_EXPANDED_H)
             _apply_native_rounded_corners(self._hud_window, radius_css=14)
             threading.Timer(
                 0.08,
@@ -337,7 +493,7 @@ class DesktopApp:
             return
         self._hud_expanded = False
         try:
-            self._hud_window.resize(HUD_WIDTH, HUD_COLLAPSED_H)
+            self._hud_window.resize(self._hud_collapsed_width(), HUD_COLLAPSED_H)
             _apply_native_rounded_corners(self._hud_window, radius_css=18)
             threading.Timer(
                 0.08,
@@ -349,10 +505,12 @@ class DesktopApp:
     def _show_hud(self) -> None:
         self._hud_visible = True
         self._hud_expanded = False
+        self._hud_hidden_by_fullscreen = False
         if self._hud_window is not None:
             try:
-                self._hud_window.resize(HUD_WIDTH, HUD_COLLAPSED_H)
+                self._hud_window.resize(self._hud_collapsed_width(), HUD_COLLAPSED_H)
                 self._hud_window.show()
+                _apply_hud_click_through(self._hud_window, bool(self.runtime.config_manager.config.hud.click_through))
                 _apply_native_rounded_corners(self._hud_window, radius_css=18)
                 threading.Timer(
                     0.15,
@@ -541,6 +699,11 @@ class DesktopApp:
             asyncio.run_coroutine_threadsafe(self.runtime.scheduler.poll_activity_once(), self._server_loop)
             asyncio.run_coroutine_threadsafe(self.runtime.scheduler.poll_quota_once(), self._server_loop)
 
+    def _toggle_hud_click_through_from_tray(self, _icon=None, _item=None) -> None:
+        cur = bool(self.runtime.config_manager.config.hud.click_through)
+        self.runtime.config_manager.update({"hud": {"click_through": not cur}})
+        self._sync_hud_style()
+
     def _start_tray(self) -> None:
         # On macOS, AppKit/Cocoa requires UI loops on the main thread (owned by pywebview).
         # Skip background pystray on Darwin and rely on native Dock + Topbar Capsule HUD + Notification Center.
@@ -553,6 +716,12 @@ class DesktopApp:
                 "迷你悬浮胶囊",
                 self._toggle_hud_from_tray,
                 checked=lambda _item: self._hud_visible,
+            ),
+            pystray.MenuItem(
+                "胶囊鼠标穿透 (按住Alt可拖动)",
+                self._toggle_hud_click_through_from_tray,
+                checked=lambda _item: bool(self.runtime.config_manager.config.hud.click_through),
+                visible=lambda _item: self._hud_visible,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
@@ -734,7 +903,7 @@ class DesktopApp:
             self._hud_window = webview.create_window(
                 title="AgentWatch HUD",
                 url=f"{self.url}/hud",
-                width=HUD_WIDTH,
+                width=self._hud_collapsed_width(),
                 height=HUD_COLLAPSED_H,
                 min_size=(200, 4),
                 x=hud_x,
@@ -746,10 +915,17 @@ class DesktopApp:
                 hidden=not self._hud_visible,
                 background_color="#12141a",
             )
-            self._hud_window.events.shown += lambda *_: _apply_native_rounded_corners(self._hud_window, self._hud_radius())
-            self._hud_window.events.loaded += lambda *_: _apply_native_rounded_corners(self._hud_window, self._hud_radius())
+            self._hud_window.events.shown += lambda *_: (
+                _apply_native_rounded_corners(self._hud_window, self._hud_radius()),
+                _apply_hud_click_through(self._hud_window, bool(self.runtime.config_manager.config.hud.click_through)),
+            )
+            self._hud_window.events.loaded += lambda *_: (
+                _apply_native_rounded_corners(self._hud_window, self._hud_radius()),
+                _apply_hud_click_through(self._hud_window, bool(self.runtime.config_manager.config.hud.click_through)),
+            )
             self._hud_window.events.resized += lambda *_: _apply_native_rounded_corners(self._hud_window, self._hud_radius())
             self._hud_window.events.moved += self._on_hud_moved
+            threading.Thread(target=self._hud_fullscreen_guard_loop, name="agentwatch-hud-guard", daemon=True).start()
             self._window.events.shown += lambda *_: (
                 _apply_native_rounded_corners(self._window, 12),
                 _apply_native_window_icon(self._window, self._accent_color()),

@@ -169,6 +169,7 @@
       color: var(--dim);
     }
     .tag.run { background: var(--mint-dim); color: var(--mint); }
+    .tag.wait { background: rgba(250, 204, 21, 0.18); color: #facc15; }
     .tag.stalled { background: rgba(245, 177, 76, 0.18); color: var(--amber); }
     .tag.ctx { background: rgba(255, 255, 255, 0.06); color: var(--dim); font-family: var(--mono); font-size: 10px; }
     .tag.ctx.warn { background: rgba(245, 177, 76, 0.16); color: var(--amber); }
@@ -345,7 +346,9 @@
       'DeepSeek 官方余额': 'DeepSeek Official Balance', '本地日志自动解析（零消耗）': 'Local Rollout Logs',
       '自动检测 (usage CLI)': 'Auto-Detect (usage CLI)', '全部平台已空闲': 'All agents idle',
       '等待更新': 'Awaiting update', '已过重置时间，等待下次调用确认': 'Reset passed — awaiting next call',
-      '今日等效 API 估算': 'Today API-Equiv. Est.',
+      '今日等效 API 估算': 'Today API-Equiv. Est.', '等待确认': 'Waiting', '待确认': 'Waiting',
+      '等待用户确认或输入': 'Waiting for user confirmation or input',
+      '等待批准命令': 'Awaiting Command Approval', '等待用户输入': 'Awaiting User Input',
     };
     const PANEL_REGEX = [
       [/(\d+)\s*分钟前/g, '$1m ago'], [/(\d+)\s*小时前/g, '$1h ago'], [/(\d+)\s*天前/g, '$1d ago'],
@@ -569,8 +572,10 @@
       document.getElementById('toolsHint').textContent = `${d.running_count || 0} / ${tools.length} 运行中`;
       document.getElementById('toolsList').innerHTML = tools.map(t => {
         const tRun = t.status === 'running';
-        const sub = t.is_stalled ? (t.stall_reason || '长时间无新输出')
-          : (t.project ? `${t.project}${t.model ? ' · ' + t.model : ''}` : (t.last_active_at ? fmtAgo(t.last_active_at) : '暂无近期记录'));
+        const tWait = t.status === 'waiting';
+        const sub = tWait ? (t.waiting_reason || '等待用户确认或输入')
+          : (t.is_stalled ? (t.stall_reason || '长时间无新输出')
+          : (t.project ? `${t.project}${t.model ? ' · ' + t.model : ''}` : (t.last_active_at ? fmtAgo(t.last_active_at) : '暂无近期记录')));
         const spArr = (t.sparkline_60m && t.sparkline_60m.length) ? t.sparkline_60m.slice(-20) : Array(20).fill(0);
         const padSp = Array(Math.max(0, 20 - spArr.length)).fill(0).concat(spArr);
         const bars = padSp.map((v, idx) => {
@@ -578,7 +583,7 @@
           const h = val > 0 ? Math.max(18, Math.min(100, val)) : 12;
           return `<div class="b20 ${val >= 55 ? 'hi' : (val > 0 ? 'mid' : '')}" style="height:${h}%;"></div>`;
         }).join('');
-        const speedTxt = t.live_tps > 0 ? `${t.live_tps.toFixed(1)} tok/s` : (tRun ? (t.is_stalled ? '停滞' : '思考中…') : '0.0 tok/s');
+        const speedTxt = tWait ? '待确认' : (t.live_tps > 0 ? `${t.live_tps.toFixed(1)} tok/s` : (tRun ? (t.is_stalled ? '停滞' : '思考中…') : '0.0 tok/s'));
         const hasCtx = t.context_percent != null && Number(t.context_tokens || 0) > 0;
         const ctxPct = hasCtx ? Math.min(100, Math.round(t.context_percent)) : 0;
         const ctxCls = ctxPct >= 90 ? 'danger' : (ctxPct >= 75 ? 'warn' : '');
@@ -601,12 +606,12 @@
               <div class="tool-id">
                 ${toolIcon(t.id, t.color, 15)}
                 <span>${t.display_name}</span>
-                <span class="tag ${t.is_stalled ? 'stalled' : (tRun ? 'run' : '')}">${t.is_stalled ? '疑似停滞' : (tRun ? '运行中' : '空闲')}</span>
+                <span class="tag ${tWait ? 'wait' : (t.is_stalled ? 'stalled' : (tRun ? 'run' : ''))}">${tWait ? '等待确认' : (t.is_stalled ? '疑似停滞' : (tRun ? '运行中' : '空闲'))}</span>
                 ${outBadge}
               </div>
-              <span class="mono" style="font-size:11.5px;color:${tRun && t.live_tps > 0 ? 'var(--mint)' : 'var(--dim)'};">${speedTxt}</span>
+              <span class="mono" style="font-size:11.5px;color:${tWait ? '#facc15' : (tRun && t.live_tps > 0 ? 'var(--mint)' : 'var(--dim)')};">${speedTxt}</span>
             </div>
-            <div class="tool-sub" style="${t.is_stalled ? 'color:var(--amber);' : ''}" title="${sub}">${sub}</div>
+            <div class="tool-sub" style="${tWait ? 'color:#facc15;' : (t.is_stalled ? 'color:var(--amber);' : '')}" title="${sub}">${sub}</div>
             <div class="bars-20">${bars}</div>
             ${ctxHtml}${cacheWarnHtml}
           </div>`;
