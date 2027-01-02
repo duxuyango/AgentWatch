@@ -50,14 +50,40 @@ def test_webhook_payload_builders_all_channels():
     )
     assert err is None and body["msgtype"] == "markdown" and "预算提醒" in body["markdown"]["content"]
 
-    # ServerChan
+    # ServerChan (full URL + bare Turbo SendKey + bare ServerChan v3 sctp key)
     url, body, err = build_webhook_request(
         NotificationConfig(channel="serverchan", webhook_url="https://sctapi.ftqq.com/SCT123.send"),
         event="test",
         title="测试",
         message="正文",
     )
-    assert err is None and body == {"title": "测试", "desp": "正文"}
+    assert err is None and url == "https://sctapi.ftqq.com/SCT123.send" and body == {"title": "测试", "desp": "正文"}
+
+    url_k, _, err_k = build_webhook_request(
+        NotificationConfig(channel="serverchan", webhook_url="SCT987654Txyz"),
+        event="test",
+        title="测试",
+        message="正文",
+    )
+    assert err_k is None and url_k == "https://sctapi.ftqq.com/SCT987654Txyz.send"
+
+    url_v3, _, err_v3 = build_webhook_request(
+        NotificationConfig(channel="serverchan", webhook_url="sctp4218tAbCdEf"),
+        event="test",
+        title="测试",
+        message="正文",
+    )
+    assert err_v3 is None and url_v3 == "https://4218.push.ft07.com/send/sctp4218tAbCdEf.send"
+
+    # Key-only shorthand for Bark, Feishu, DingTalk, WeCom
+    u_bark, _, e_bark = build_webhook_request(NotificationConfig(channel="bark", webhook_url="MyBarkKey88"), "test", "T", "M")
+    assert e_bark is None and u_bark == "https://api.day.app/MyBarkKey88"
+    u_fs, _, e_fs = build_webhook_request(NotificationConfig(channel="feishu", webhook_url="fs-hook-uuid-1"), "test", "T", "M")
+    assert e_fs is None and u_fs == "https://open.feishu.cn/open-apis/bot/v2/hook/fs-hook-uuid-1"
+    u_dt, _, e_dt = build_webhook_request(NotificationConfig(channel="dingtalk", webhook_url="dt_token_abc"), "test", "T", "M")
+    assert e_dt is None and u_dt == "https://oapi.dingtalk.com/robot/send?access_token=dt_token_abc"
+    u_wc, _, e_wc = build_webhook_request(NotificationConfig(channel="wecom", webhook_url="wc_key_999"), "test", "T", "M")
+    assert e_wc is None and u_wc == "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=wc_key_999"
 
     # Telegram: missing chat_id validation + token shorthand
     _, _, err_missing = build_webhook_request(

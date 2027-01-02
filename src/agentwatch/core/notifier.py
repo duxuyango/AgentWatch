@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import platform
+import re
 import threading
 import time
 from typing import Any, Awaitable, Callable
@@ -37,6 +38,52 @@ def mask_webhook_host(url: str) -> str:
     return "webhook"
 
 
+def resolve_channel_webhook_url(channel: str, raw_input: str) -> tuple[str | None, str | None]:
+    """Accept either a bare Key/Token or a full http(s):// URL and normalize to target endpoint."""
+    raw = (raw_input or "").strip()
+    if not raw:
+        return None, "未填写 Key 或 Webhook 地址"
+
+    ch = (channel or "generic").strip().lower()
+    if raw.startswith(("http://", "https://")):
+        return (raw.rstrip("/") if ch == "bark" else raw), None
+
+    # Strip accidental whitespace or leading/trailing slashes
+    key = raw.strip("/")
+    if any(c.isspace() for c in key):
+        return None, "Key 格式无效，不能包含空格"
+
+    if ch == "serverchan":
+        if key.lower().endswith(".send"):
+            key = key[:-5]
+        m_v3 = re.match(r"^sctp(\d+)t", key, re.IGNORECASE)
+        if m_v3:
+            return f"https://{m_v3.group(1)}.push.ft07.com/send/{key}.send", None
+        return f"https://sctapi.ftqq.com/{key}.send", None
+
+    if ch == "bark":
+        return f"https://api.day.app/{key}", None
+
+    if ch == "feishu":
+        return f"https://open.feishu.cn/open-apis/bot/v2/hook/{key}", None
+
+    if ch == "dingtalk":
+        if key.startswith("access_token="):
+            key = key[len("access_token=") :]
+        return f"https://oapi.dingtalk.com/robot/send?access_token={key}", None
+
+    if ch == "wecom":
+        if key.startswith("key="):
+            key = key[len("key=") :]
+        return f"https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key={key}", None
+
+    if ch == "telegram":
+        token = key[3:] if key.startswith("bot") else key
+        return f"https://api.telegram.org/bot{token}/sendMessage", None
+
+    return None, "通用 Webhook 需填完整 http:// 或 https:// 地址"
+
+
 def build_webhook_request(
     cfg: NotificationConfig,
     event: str,
@@ -50,29 +97,23 @@ def build_webhook_request(
     raw_url = (cfg.webhook_url or "").strip()
     ts = int(now if now is not None else time.time())
 
-    if not raw_url:
-        return None, None, "未填写 Webhook 地址"
-
     if channel == "telegram":
         chat_id = (cfg.telegram_chat_id or "").strip()
         if not chat_id:
             return None, None, "请填写 Telegram Chat ID"
-        if raw_url.startswith(("http://", "https://")):
-            url = raw_url
-        else:
-            token = raw_url[3:] if raw_url.startswith("bot") else raw_url
-            url = f"https://api.telegram.org/bot{token}/sendMessage"
+
+    url, err = resolve_channel_webhook_url(channel, raw_url)
+    if err or not url:
+        return None, None, err or "未填写 Key 或 Webhook 地址"
+
+    if channel == "telegram":
         payload = {
-            "chat_id": chat_id,
+            "chat_id": (cfg.telegram_chat_id or "").strip(),
             "text": f"{title}\n\n{message}",
         }
         return url, payload, None
 
-    if not raw_url.startswith(("http://", "https://")):
-        return None, None, "Webhook 地址需以 http:// 或 https:// 开头"
-
     if channel == "bark":
-        url = raw_url.rstrip("/")
         payload = {
             "title": title,
             "body": message,
@@ -86,7 +127,7 @@ def build_webhook_request(
             "msg_type": "text",
             "content": {"text": f"{title}\n{message}"},
         }
-        return raw_url, payload, None
+        return url, payload, None
 
     if channel == "dingtalk":
         payload = {
@@ -96,7 +137,7 @@ def build_webhook_request(
                 "text": f"### {title}\n\n{message}",
             },
         }
-        return raw_url, payload, None
+        return url, payload, None
 
     if channel == "wecom":
         payload = {
@@ -105,14 +146,14 @@ def build_webhook_request(
                 "content": f"**{title}**\n{message}",
             },
         }
-        return raw_url, payload, None
+        return url, payload, None
 
     if channel == "serverchan":
         payload = {
             "title": title,
             "desp": message,
         }
-        return raw_url, payload, None
+        return url, payload, None
 
     # Default: generic JSON webhook
     payload = {
@@ -123,7 +164,7 @@ def build_webhook_request(
         "message": message,
         "timestamp": ts,
     }
-    return raw_url, payload, None
+    return url, payload, None
 
 
 async def _default_http_post(url: str, payload: dict[str, Any]) -> tuple[int, str]:

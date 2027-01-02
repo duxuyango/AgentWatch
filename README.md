@@ -182,13 +182,13 @@ cd AgentWatch
 
 无需自建服务器，按你常用的手机或聊天软件任选一种即可接收「任务完成战报 / 卡死 200s 预警 / 等待审批提醒 / 额度预算预警」：
 
-| 手机 / 软件 | 推荐通道 | 获取 Webhook 地址步骤 |
+| 手机 / 软件 | 推荐通道 | 获取 Key 步骤（**只需填 Key，无需手写完整网址**） |
 | --- | --- | --- |
-| **iPhone / iPad（最推荐）** | **`Bark (iOS 推送)`** | App Store 安装免费应用 **Bark** → 打开首页复制你的专属地址 `https://api.day.app/你的Key/`（支持锁屏时效性穿透提醒） |
-| **个人微信（安卓 & 苹果）** | **`Server酱 (微信推送)`** | 打开 [sct.ftqq.com](https://sct.ftqq.com/) 微信扫码登录 → 复制 SendKey 地址 `https://sctapi.ftqq.com/SCT你的Key.send` |
-| **企业微信** | **`企业微信群机器人`** | 建一个个人群 → 群设置 → 添加群机器人 → 复制 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...` |
-| **飞书** | **`飞书自定义机器人`** | 建一个个人群 → 群设置 → 群机器人 → 添加「自定义机器人」（安全设置可选关键词 `AgentWatch`）→ 复制 `https://open.feishu.cn/open-apis/bot/v2/hook/...` |
-| **钉钉** | **`钉钉自定义机器人`** | 建一个个人群 → 智能群助手 → 添加「自定义机器人」（安全设置选**自定义关键词**填 `AgentWatch`）→ 复制 Webhook 地址 |
+| **iPhone / iPad（最推荐）** | **`Bark (iOS 推送)`** | App Store 安装免费应用 **Bark** → 复制你的设备 Key 填入即可（自建 Bark 也兼容填完整地址，支持锁屏时效性穿透提醒） |
+| **个人微信（安卓 & 苹果）** | **`Server酱 (微信推送)`** | 打开 [sct.ftqq.com](https://sct.ftqq.com/) 微信扫码登录 → 复制 `SCT...`（或 Server酱³ `sctp...`）的 **SendKey** 直接填入即可 |
+| **企业微信** | **`企业微信群机器人`** | 建一个个人群 → 群设置 → 添加群机器人 → 复制 `key=` 后面的 Key 填入即可（也兼容整条链接） |
+| **飞书** | **`飞书自定义机器人`** | 建一个个人群 → 群设置 → 群机器人 → 添加「自定义机器人」（可选关键词 `AgentWatch`）→ 复制 `hook/` 后面的 Key 填入即可 |
+| **钉钉** | **`钉钉自定义机器人`** | 建一个个人群 → 智能群助手 → 添加「自定义机器人」（安全设置选**自定义关键词**填 `AgentWatch`）→ 复制 `access_token=` 后的 Token 填入即可 |
 | **Telegram** | **`Telegram Bot`** | 找 `@BotFather` 建 Bot 拿 `Bot Token`，找 `@userinfobot` 查数字 `Chat ID` |
 | **自建服务 / n8n / HomeAssistant** | **`通用 JSON Webhook`** | 填写你的 HTTP(S) POST 接口，AgentWatch 会推送结构化 JSON（含 `title / message / event / level`） |
 
@@ -365,14 +365,14 @@ When running long or overnight jobs across **Antigravity**, **Codex**, **DSH (De
 
 Receive **Completion Briefings**, **200s Stall Alerts**, **Waiting-for-Approval Alerts**, and **Quota/Budget Warnings** directly on your phone with zero self-hosted server:
 
-| Device / App | Channel | How to Get Your Webhook URL |
+| Device / App | Channel | How to Get Your Key (**Key-only supported; full URLs also work**) |
 | --- | --- | --- |
-| **iPhone / iPad (Recommended)** | **`Bark`** | Install free **Bark** app from App Store → copy your URL `https://api.day.app/<your-key>/` (uses iOS Time-Sensitive alerts for warnings) |
+| **iPhone / iPad (Recommended)** | **`Bark`** | Install free **Bark** from App Store → paste your device Key directly (full self-hosted URL also supported) |
 | **Telegram** | **`Telegram Bot`** | Create a bot via `@BotFather` for the `Bot Token`, get your numeric `Chat ID` via `@userinfobot` |
-| **WeChat (Personal)** | **`ServerChan`** | Sign in at [sct.ftqq.com](https://sct.ftqq.com/) → copy `https://sctapi.ftqq.com/SCT<key>.send` |
-| **Feishu / Lark** | **`Feishu Bot`** | Create a personal group → Settings → Bots → Add Custom Bot (keyword `AgentWatch`) → copy webhook URL |
-| **DingTalk** | **`DingTalk Bot`** | Create a personal group → Group Assistant → Add Custom Bot (keyword `AgentWatch`) → copy webhook URL |
-| **WeCom** | **`WeCom Bot`** | Create a personal group → Add Group Bot → copy webhook URL |
+| **WeChat (Personal)** | **`ServerChan`** | Sign in at [sct.ftqq.com](https://sct.ftqq.com/) → paste your `SCT...` (or v3 `sctp...`) **SendKey** directly |
+| **Feishu / Lark** | **`Feishu Bot`** | Create a personal group → Bots → Add Custom Bot (keyword `AgentWatch`) → paste the hook Key (or full URL) |
+| **DingTalk** | **`DingTalk Bot`** | Create a personal group → Group Assistant → Add Custom Bot (keyword `AgentWatch`) → paste `access_token` (or full URL) |
+| **WeCom** | **`WeCom Bot`** | Create a personal group → Add Group Bot → paste the `key` (or full URL) |
 | **Custom / n8n / Home Assistant** | **`Generic JSON`** | Any HTTP(S) POST endpoint — receives structured JSON (`source`, `event`, `title`, `message`, `level`) |
 
 **Setup**: Open **Settings → Notifications & Mobile Push** → enable **Auto Push** → pick your channel & paste URL → check desired events (including **Waiting-for-User Alert**) → click **Send Test Notification** to verify → **Save & Apply** (credentials are automatically encrypted at rest via **Windows DPAPI** / **macOS Keychain**).

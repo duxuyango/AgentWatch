@@ -381,13 +381,51 @@
       const gEvents = state.data?.guard_events || [];
 
       const CHANNEL_PLACEHOLDERS = {
-        bark: 'https://api.day.app/<你的DeviceKey>',
-        feishu: 'https://open.feishu.cn/open-apis/bot/v2/hook/...',
-        dingtalk: 'https://oapi.dingtalk.com/robot/send?access_token=...',
-        wecom: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...',
-        serverchan: 'https://sctapi.ftqq.com/<SendKey>.send',
-        telegram: '填入 Bot Token 或完整 sendMessage URL',
+        bark: '只需填 Bark Key，如 aBcDeFg12345（也兼容完整地址）',
+        feishu: '只需填 hook/ 后面的 Key（也兼容完整链接）',
+        dingtalk: '只需填 access_token 的值（也兼容完整链接）',
+        wecom: '只需填 key= 后面的值（也兼容完整链接）',
+        serverchan: '只需填 SendKey，如 SCT123456T...（也兼容完整链接）',
+        telegram: '填入 Bot Token，如 123456789:AAH...',
         generic: 'https://your-server/webhook',
+      };
+      const CHANNEL_KEY_LABELS = {
+        bark: 'Bark Key（只需填 Key，自建可填完整地址）',
+        feishu: '飞书机器人 Key（只需填末尾 Key）',
+        dingtalk: '钉钉机器人 Token（只需填 access_token）',
+        wecom: '企业微信机器人 Key（只需填 Key）',
+        serverchan: 'Server酱 SendKey（只需填 Key）',
+        telegram: 'Telegram Bot Token',
+        generic: '自定义 Webhook URL',
+      };
+      const CHANNEL_GUIDES = {
+        serverchan: `
+          <div><b>1.</b> 浏览器打开 <code>sct.ftqq.com</code>，使用微信扫码登录。</div>
+          <div><b>2.</b> 在网页「SendKey」页面复制你的 <code>SCT...</code>（或 Server酱³ 的 <code>sctp...</code>）粘贴到上方输入框，<b>无需手写网址前缀</b>。</div>
+          <div><b>3.</b> 打开上方「启用告警自动推送」，点下方「发送测试通知」，微信秒收消息后再点「保存并应用」。</div>`,
+        bark: `
+          <div><b>1.</b> iPhone / iPad 在 App Store 安装免费应用 <b>Bark</b>。</div>
+          <div><b>2.</b> 打开 Bark 首页复制你的设备 Key（如网址 <code>https://api.day.app/<b>你的Key</b>/</code> 里中间那段），直接填入上方即可。</div>
+          <div><b>3.</b> 如使用自建 Bark 服务器，也可以直接粘贴完整 <code>https://...</code> 地址。</div>`,
+        feishu: `
+          <div><b>1.</b> 在飞书新建一个只有自己的群 → 群设置 → 群机器人 → 添加「自定义机器人」。</div>
+          <div><b>2.</b> 复制 Webhook 链接 <code>.../hook/<b>这一段Key</b></code> 末尾的 Key（或整条链接）填入上方。</div>
+          <div><b>3.</b> 若开启安全关键词验证，添加关键词 <code>AgentWatch</code> 即可。</div>`,
+        dingtalk: `
+          <div><b>1.</b> 在钉钉新建个人群 → 群设置 → 智能群助手 → 添加「自定义机器人」。</div>
+          <div><b>2.</b> 安全设置勾选<b>「自定义关键词」</b>并填入 <code>AgentWatch</code>。</div>
+          <div><b>3.</b> 复制链接中 <code>access_token=<b>这一段Token</b></code>（或整条链接）填入上方。</div>`,
+        wecom: `
+          <div><b>1.</b> 在企业微信建一个群 → 右上角群设置 → 添加「群机器人」。</div>
+          <div><b>2.</b> 复制链接中 <code>key=<b>这一段Key</b></code>（或整条链接）粘贴到上方即可。</div>
+          <div><b>3.</b> 点下方「发送测试通知」验证通过后点「保存并应用」。</div>`,
+        telegram: `
+          <div><b>1.</b> 在 Telegram 私聊 <code>@BotFather</code> 发送 <code>/newbot</code> 获取 <code>Bot Token</code>，粘贴到上方。</div>
+          <div><b>2.</b> 私聊 <code>@userinfobot</code> 获取你的纯数字 <code>Chat ID</code>，填入下方 Chat ID 框。</div>
+          <div><b>3.</b> 给你的 Bot 发送一次 <code>/start</code>，然后点「发送测试通知」验证。</div>`,
+        generic: `
+          <div><b>1.</b> 填写任意接收 HTTP(S) POST JSON 的服务端地址（如 n8n / Home Assistant / 自建接口）。</div>
+          <div><b>2.</b> 推送体格式：<code>{"source":"AgentWatch","event":"...","title":"...","message":"...","level":"..."}</code>。</div>`,
       };
       const curCh = nt.channel || 'generic';
       const hasSessRule = !!(sd.pinned_session_id || (sd.ignored_sessions && sd.ignored_sessions.length));
@@ -536,10 +574,14 @@
           </div>
           <div class="f-field">
             <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span>Webhook URL / Token（仅存本机，不上传）</span>
-              <span class="sec-badge">${state.data?.secret_backend === 'windows_dpapi' ? 'Windows DPAPI 加密保护' : (state.data?.secret_backend === 'macos_keychain' ? 'macOS Keychain 保护' : '本地存储')}</span>
+              <span id="setNotifyUrlLabel">${CHANNEL_KEY_LABELS[curCh] || '推送 Key / Token'}</span>
+              <span class="sec-badge">${state.data?.secret_backend === 'windows_dpapi' ? 'DPAPI 加密' : (state.data?.secret_backend === 'macos_keychain' ? 'Keychain 加密' : '本地存储')}</span>
             </label>
             <input class="f-input" type="password" id="setNotifyUrl" value="${nt.webhook_url || ''}" placeholder="${CHANNEL_PLACEHOLDERS[curCh] || ''}" />
+            <details class="notify-guide" id="notifyGuideDetails">
+              <summary><span>📖 如何获取 Key？查看配置教程</span><span>▾</span></summary>
+              <div class="notify-guide-body" id="notifyGuideBody">${CHANNEL_GUIDES[curCh] || CHANNEL_GUIDES.generic}</div>
+            </details>
           </div>
           <div class="f-field ${curCh === 'telegram' ? '' : 'hidden'}" id="notifyTgWrap">
             <label>Telegram Chat ID</label>
@@ -921,6 +963,10 @@
         const ch = e.target.value;
         document.getElementById('notifyTgWrap').classList.toggle('hidden', ch !== 'telegram');
         document.getElementById('setNotifyUrl').placeholder = CHANNEL_PLACEHOLDERS[ch] || '';
+        const lbl = document.getElementById('setNotifyUrlLabel');
+        if (lbl) lbl.textContent = CHANNEL_KEY_LABELS[ch] || '推送 Key / Token';
+        const gb = document.getElementById('notifyGuideBody');
+        if (gb) gb.innerHTML = CHANNEL_GUIDES[ch] || CHANNEL_GUIDES.generic;
       });
 
       document.getElementById('testNotifyBtn').addEventListener('click', async () => {

@@ -103,12 +103,12 @@
 
 Configure phone alerts in **Settings → Notifications & Mobile Push** with zero self-hosted server:
 
-| Device / App | Channel | Setup |
+| Device / App | Channel | Setup (**Key-only supported; full URLs also work**) |
 | --- | --- | --- |
-| **iPhone / iPad** | **Bark** | Install free **Bark** from App Store → paste `https://api.day.app/<your-key>/` |
+| **iPhone / iPad** | **Bark** | Install free **Bark** from App Store → paste your device Key |
 | **Telegram** | **Telegram Bot** | Paste `Bot Token` from `@BotFather` + numeric `Chat ID` from `@userinfobot` |
-| **WeChat** | **ServerChan** | Sign in at [sct.ftqq.com](https://sct.ftqq.com/) → paste `https://sctapi.ftqq.com/SCT<key>.send` |
-| **Feishu / DingTalk / WeCom** | **Group Bot** | Create a personal group → add Custom Bot (keyword `AgentWatch`) → paste Webhook URL |
+| **WeChat** | **ServerChan** | Sign in at [sct.ftqq.com](https://sct.ftqq.com/) → paste your `SCT...` (or v3 `sctp...`) SendKey |
+| **Feishu / DingTalk / WeCom** | **Group Bot** | Create a personal group → add Custom Bot (keyword `AgentWatch`) → paste the bot Key/Token |
 | **Custom / n8n** | **Generic JSON** | Any HTTP(S) POST endpoint receiving structured JSON payloads |
 
 Enable **Auto Push**, check events (including **Shutdown Countdown** and **Waiting-for-User Alert**), click **Send Test Notification**, then **Save & Apply** (secrets are encrypted at rest via **Windows DPAPI** / **macOS Keychain**).

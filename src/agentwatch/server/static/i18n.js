@@ -353,7 +353,23 @@
     '已导出脱敏诊断包 (.zip)，已自动清除用户名与密钥': 'Exported sanitized diagnostics (.zip) with usernames & secrets scrubbed',
     'Windows DPAPI 加密保护': 'Protected by Windows DPAPI',
     'macOS Keychain 保护': 'Protected by macOS Keychain',
+    'DPAPI 加密': 'DPAPI Encrypted',
+    'Keychain 加密': 'Keychain Protected',
     '本地存储': 'Local Storage',
+    '📖 如何获取 Key？查看配置教程': '📖 How to get your Key? Setup Guide',
+    'Server酱 SendKey（只需填 Key）': 'ServerChan SendKey (Key only)',
+    'Bark Key（只需填 Key，自建可填完整地址）': 'Bark Key (Key only, or full self-hosted URL)',
+    '飞书机器人 Key（只需填末尾 Key）': 'Feishu Bot Key (Key only)',
+    '钉钉机器人 Token（只需填 access_token）': 'DingTalk Bot Token (access_token only)',
+    '企业微信机器人 Key（只需填 Key）': 'WeCom Bot Key (Key only)',
+    'Telegram Bot Token': 'Telegram Bot Token',
+    '自定义 Webhook URL': 'Custom Webhook URL',
+    '只需填 SendKey，如 SCT123456T...（也兼容完整链接）': 'Paste SendKey e.g. SCT123456T... (full URL also supported)',
+    '只需填 Bark Key，如 aBcDeFg12345（也兼容完整地址）': 'Paste Bark Key e.g. aBcDeFg12345 (full URL also supported)',
+    '只需填 hook/ 后面的 Key（也兼容完整链接）': 'Paste the Key after hook/ (full URL also supported)',
+    '只需填 access_token 的值（也兼容完整链接）': 'Paste access_token value (full URL also supported)',
+    '只需填 key= 后面的值（也兼容完整链接）': 'Paste the key= value (full URL also supported)',
+    '填入 Bot Token，如 123456789:AAH...': 'Paste Bot Token e.g. 123456789:AAH...',
   };
 
   // 2. Regex template translations (applied in order)
