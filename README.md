@@ -12,7 +12,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-5eead4?style=flat-square)](LICENSE)
 
-[**🇨🇳 简体中文**](#zh) · [**🇺🇸 English**](#en) · [界面预览 / Screenshots](#screenshots) · [Releases](https://github.com/duxuyango/AgentWatch/releases) · [Standalone English](README.en.md)
+[**🇨🇳 简体中文**](#zh) · [**🇺🇸 English**](#en) · [📖 使用教程 / User Guide](#zh-guide) · [📱 手机推送 / Mobile Push](#zh-mobile-push) · [Releases](https://github.com/duxuyango/AgentWatch/releases) · [Standalone English](README.en.md)
 
 </div>
 
@@ -41,7 +41,7 @@
 <a id="zh"></a>
 ## 🇨🇳 简体中文
 
-> [为什么做 AgentWatch](#zh-why) · [支持工具矩阵](#zh-matrix) · [核心功能](#zh-features) · [快速开始](#zh-quickstart) · [macOS 适配](#zh-macos) · [Antigravity 侧边栏扩展](#zh-sidebar) · [CLI 状态条](#zh-cli) · [隐私承诺](#zh-privacy) · [Switch to English ↓](#en)
+> [为什么做 AgentWatch](#zh-why) · [支持工具矩阵](#zh-matrix) · [核心功能](#zh-features) · [快速开始](#zh-quickstart) · [使用教程](#zh-guide) · [手机推送配置](#zh-mobile-push) · [Antigravity 侧边栏扩展](#zh-sidebar) · [CLI 状态条](#zh-cli) · [隐私承诺](#zh-privacy) · [Switch to English ↓](#en)
 
 <a id="zh-why"></a>
 ### ✨ 为什么做 AgentWatch？
@@ -140,6 +140,69 @@ cd AgentWatch
 
 > **macOS 提示**：首次使用「跑完自动关机」功能时，macOS 可能会弹出一次「允许控制 System Events」系统授权提示，点击允许即可在倒计时结束时免 `sudo` 优雅关机；「自动睡眠 (`pmset sleepnow`)」与「防休眠 (`caffeinate`)」均无需额外权限。
 
+<a id="zh-guide"></a>
+### 📖 使用教程（3 分钟上手）
+
+#### 1. 首次启动与勾选监控工具
+1. 启动 AgentWatch 后，**左下角自动关机电源开关默认关闭（纯监控模式）**，不会执行任何关机动作，放心常驻。
+2. 点击顶部 **「检测本地工具」**，AgentWatch 会自动扫描本机已安装的 Antigravity / Codex / DSH / Claude Code / Cursor / Copilot / Gemini CLI；只勾选你常用的工具放到主泳道，未勾选的不占任何资源。
+3. 需要英文界面时，点击顶部 **`EN`** 按钮即可一键切换（主界面、顶栏胶囊、Antigravity 侧边栏同步联动）。
+
+#### 2. 3 秒读懂主界面与核心指标
+- **实时泳道状态**：
+  - 🟢 **运行中 (`Running`)**：正在输出或执行工具，右侧实时跳动 `tok/s` 与近 60 分钟活跃柱状脉冲。
+  - 🟡 **等待确认 (`Waiting`)**：Codex 正在等你批准命令 / 文件修改或回答问题——**不会误判为卡死，也不会触发空闲关机**。
+  - 🟠 **疑似停滞 (`Stalled`)**：运行中但超过设定时间无新 Token 产出。
+  - ⚪ **空闲 (`Idle`)**：近期任务已完成。
+- **配额与成本可信度**：
+  - 进度条上的**白色竖线**是「时间节奏游标」：如果剩余额度已经落到竖线左侧，说明消耗偏快；
+  - 5h / 7d 窗口超过重置时间后自动标为 **「等待更新」**，避免沿用旧额度误报；
+  - 金额标注为 **`等效 API 估算`**（按 `pricing.yaml` 折算，区别于 Plus/Pro 订阅套餐实际月费），悬停任意配额环或金额即可查看数据来源与最后观测时间。
+- **项目维度成本排行**：点击左侧 **「📁 项目维度分析」** 图标，按仓库查看 Token 占比、缓存命中率与等效花费；若同一项目有多个分支 / Worktree 目录，点右上角 **「合并路径」** 即可合并归类统计。
+
+#### 3. 顶栏悬浮胶囊（HUD）进阶用法
+- 点击顶部胶囊图标（或全局快捷键 `Ctrl+Shift+H`）唤出置顶胶囊；**悬停或点击箭头**展开三工具速览卡，**双击胶囊**直达主窗口，**拖动**会自动按显示器记住位置。
+- 在展开卡片右上角或 **偏好设置 → 桌面体验** 中，可随时切换：
+  - **三档形态**：`极简`（超窄单行）/ `标准`（速率 + 额度）/ `多工具`（宽屏多槽）；
+  - **鼠标穿透**：开启后鼠标直接穿透胶囊点背后代码，按住 **`Alt`** 键即可临时解锁拖动；
+  - **全屏 / 游戏自动隐藏**：看全屏视频或打游戏时自动隐藏，退出后自动恢复；
+  - **贴顶 6px 自动隐藏**：鼠标移到屏幕最顶边滑出，移开自动收回成极细微光条。
+
+#### 4. 通宵挂机自动关机安全配置（防误关编译 & 审批保护）
+1. 点击左侧最下方齿轮打开 **「偏好设置 → 自动关机护航」**，推荐按下面配置：
+   - **空闲防抖**：`5 分钟`（全部任务结束后确认连续空闲 5 分钟才开始倒计时）；
+   - **卡死 200s 弹窗保护**：开启（遇到任务真卡死时置顶弹出 200 秒倒计时弹窗，可取消或延后等待，恢复产出自动中止）；
+   - **后台进程与 CPU 防误关机（强烈建议开启）**：勾选或填入你的编译/训练进程名（如 `cargo, rustc, node, python, msbuild, cmake, ollama`，会自动排除 AgentWatch 自身），并打开 **CPU 负载防误关机（默认 `30%`）**——只要还在跑编译或高负载计算，既不会触发空闲关机，也不会触发卡死关机；
+   - **最晚兜底时间（可选）**：如设 `03:30` 自动休眠，防止意外通宵亮屏。
+2. 准备挂机离开前，点击**左下角电源圆环**点亮护航模式（状态栏变为 `已守护 X 个工具 · 已防休眠`）。
+3. 倒计时全部在**应用内部**完成，只有归零前最后复检全部探针健康、数据新鲜、无活跃进程后才会执行关机；如果中途探针异常或你直接退出 AgentWatch，均会自动撤防，绝不遗留幽灵关机任务。
+
+<a id="zh-mobile-push"></a>
+#### 5. 📱 手机推送接收教程（7 大通道，1 分钟配通）
+
+无需自建服务器，按你常用的手机或聊天软件任选一种即可接收「任务完成战报 / 卡死 200s 预警 / 等待审批提醒 / 额度预算预警」：
+
+| 手机 / 软件 | 推荐通道 | 获取 Webhook 地址步骤 |
+| --- | --- | --- |
+| **iPhone / iPad（最推荐）** | **`Bark (iOS 推送)`** | App Store 安装免费应用 **Bark** → 打开首页复制你的专属地址 `https://api.day.app/你的Key/`（支持锁屏时效性穿透提醒） |
+| **个人微信（安卓 & 苹果）** | **`Server酱 (微信推送)`** | 打开 [sct.ftqq.com](https://sct.ftqq.com/) 微信扫码登录 → 复制 SendKey 地址 `https://sctapi.ftqq.com/SCT你的Key.send` |
+| **企业微信** | **`企业微信群机器人`** | 建一个个人群 → 群设置 → 添加群机器人 → 复制 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...` |
+| **飞书** | **`飞书自定义机器人`** | 建一个个人群 → 群设置 → 群机器人 → 添加「自定义机器人」（安全设置可选关键词 `AgentWatch`）→ 复制 `https://open.feishu.cn/open-apis/bot/v2/hook/...` |
+| **钉钉** | **`钉钉自定义机器人`** | 建一个个人群 → 智能群助手 → 添加「自定义机器人」（安全设置选**自定义关键词**填 `AgentWatch`）→ 复制 Webhook 地址 |
+| **Telegram** | **`Telegram Bot`** | 找 `@BotFather` 建 Bot 拿 `Bot Token`，找 `@userinfobot` 查数字 `Chat ID` |
+| **自建服务 / n8n / HomeAssistant** | **`通用 JSON Webhook`** | 填写你的 HTTP(S) POST 接口，AgentWatch 会推送结构化 JSON（含 `title / message / event / level`） |
+
+**配置步骤**：
+1. 打开 **「偏好设置 → 通知与手机推送」**，打开 **「启用告警自动推送」**。
+2. 选择上面对应的通道并粘贴地址，勾选想推送的事件（推荐全选，特别是 **☑️ 关机/兜底倒计时** 与 **☑️ 等待用户确认提醒**）。
+3. 点击 **「发送测试通知」**，确认手机秒收测试消息后，点击底部 **「保存并应用」**（Webhook 地址会自动通过 **Windows DPAPI** / **macOS Keychain** 加密存储）。
+4. 平时也可以随时点顶部 **「战报 → 推送到手机」** 或运行 `.\aw.bat report --hours 24 --push` 手动发一份近 24 小时汇总战报。
+
+#### 6. 维护、排查与换机迁移
+- **历史统计异常 / 升级去重重算**：设置 → **「数据备份与换机迁移 → 重建本地统计库」** 一键重算。
+- **遇到 Bug 需要排查或提 Issue**：设置 → **「导出脱敏诊断包 (.zip)」**（或按 `Ctrl+K` 搜索「诊断」），会自动清除用户名、家目录路径与所有密钥。
+- **换电脑迁移**：设置 → **「导出完整备份 (.zip)」**（默认自动脱敏清除 API Key 与 Webhook Token），在新电脑直接导入还原（支持 Windows ↔ macOS 互导）。
+
 <a id="zh-sidebar"></a>
 ### 🧩 Antigravity 侧边栏扩展（基于官方插件规范）
 
@@ -203,7 +266,7 @@ Windows 使用 `.\aw.bat`，macOS 使用 `./aw.sh`（也可在虚拟环境中直
 <a id="en"></a>
 ## 🇺🇸 English
 
-> [Why AgentWatch](#en-why) · [Supported Agents](#en-matrix) · [Key Features](#en-features) · [Quick Start](#en-quickstart) · [Sidebar Extension](#en-sidebar) · [CLI Statusline](#en-cli) · [Privacy](#en-privacy) · [↑ 返回顶部 / Back to Top](#agentwatch)
+> [Why AgentWatch](#en-why) · [Supported Agents](#en-matrix) · [Key Features](#en-features) · [Quick Start](#en-quickstart) · [User Guide](#en-guide) · [Mobile Push Setup](#en-mobile-push) · [Sidebar Extension](#en-sidebar) · [CLI Statusline](#en-cli) · [Privacy](#en-privacy) · [↑ 返回顶部 / Back to Top](#agentwatch)
 
 <p align="center">
   <img src="assets/screenshots/dashboard-overview-en.png" alt="AgentWatch Dashboard Overview (English)" width="100%" />
@@ -271,6 +334,53 @@ When running long or overnight jobs across **Antigravity**, **Codex**, **DSH (De
 - Inside **Settings → Desktop**, click once to create a native **`AgentWatch.app`** bundle on Desktop or `~/Applications` (with custom `.icns` icon) and enable **macOS `LaunchAgent`** login startup.
 
 > **macOS note**: On first auto-shutdown trigger, macOS may ask once for permission to control `System Events` so shutdown completes gracefully without `sudo`. Sleep (`pmset sleepnow`) and Keep-Awake (`caffeinate`) require no extra prompts.
+
+<a id="en-guide"></a>
+### 📖 User Guide (Get Started in 3 Minutes)
+
+#### 1. First Launch & Choosing Agents
+1. AgentWatch always starts in **Monitor-Only mode** (bottom-left Auto-Shutdown switch is OFF by default), so it will never shut down your machine unexpectedly.
+2. Click **Detect Tools** in the topbar to scan locally installed agents (Antigravity, Codex, DSH, Claude Code, Cursor, GitHub Copilot, Gemini CLI) and pin only the ones you actively use — disabled providers consume zero resources.
+3. Click **`EN` / `中文`** in the topbar anytime to toggle UI language across Dashboard, Floating HUD, and Antigravity Sidebar simultaneously.
+
+#### 2. Reading Live Status, Quotas & Project Costs
+- **Live Lane States**: 🟢 **`Running`** (live `tok/s` + 60-min pulse bars), 🟡 **`Waiting`** (agent is paused waiting for your command/patch approval or input — **blocks idle shutdown and never false-triggers stall shutdown**), 🟠 **`Stalled`** (active with no new token output past threshold), ⚪ **`Idle`**.
+- **Quota Pacing & Freshness**: The white vertical tick on quota bars marks elapsed window time (spot fast burn at a glance). Expired 5h/7d windows display **`Awaiting update`** instead of stale warnings. Spend is clearly labeled **`API equiv. est.`** (`pricing.yaml`) vs. flat-rate subscriptions, with source & last-observed tooltips on hover.
+- **Projects Tab**: Open the **Projects** icon in the left rail to rank repositories by tokens, cache hit rate, API-equivalent cost, and cache savings — click **Merge Paths** to combine multiple branch/worktree directories under one project name.
+
+#### 3. Floating Topbar Capsule (HUD) Pro Tips
+- Click the topbar HUD icon (or `Ctrl+Shift+H` on Windows) to show the floating capsule; hover/click chevron to expand, double-click to open the full dashboard, and drag to remember position per monitor.
+- Switch live between **Mini / Std / Multi** modes from the expanded header or **Settings → Desktop**, and toggle **Click-Through** (hold `Alt` to temporarily unlock dragging), **Auto-Hide in Games / Fullscreen**, or **6px Top-Edge Auto-Dock**.
+
+#### 4. Safe Overnight Auto-Shutdown (Build-Safe & Approval-Safe)
+1. Open **Settings → Auto-Shutdown Guard** and configure:
+   - **Idle Debounce**: e.g. `5 min`;
+   - **200s Stall-Guard Modal**: enabled (pops to front with Cancel / Snooze; auto-aborts if token output resumes);
+   - **Background Process & CPU Protection (Recommended for builds/training)**: add compiler/worker names (e.g. `cargo, rustc, node, python, msbuild, cmake, ollama` — AgentWatch excludes itself automatically) and enable **CPU Load Guard (`30%`)** so active builds pause both idle and stall countdowns;
+   - **Overnight Deadline (Optional)**: set a hard sleep/shutdown cap (e.g. `03:30`).
+2. Before leaving your desk, click the **bottom-left Power Ring** to arm Keep-Awake and guard mode. Countdowns run strictly **in-app** (re-checking probe health, data freshness, and active processes before firing OS shutdown), so exiting AgentWatch or hitting a probe error safely disarms everything.
+
+<a id="en-mobile-push"></a>
+#### 5. 📱 Mobile Push Notifications (7 Channels, 1-Minute Setup)
+
+Receive **Completion Briefings**, **200s Stall Alerts**, **Waiting-for-Approval Alerts**, and **Quota/Budget Warnings** directly on your phone with zero self-hosted server:
+
+| Device / App | Channel | How to Get Your Webhook URL |
+| --- | --- | --- |
+| **iPhone / iPad (Recommended)** | **`Bark`** | Install free **Bark** app from App Store → copy your URL `https://api.day.app/<your-key>/` (uses iOS Time-Sensitive alerts for warnings) |
+| **Telegram** | **`Telegram Bot`** | Create a bot via `@BotFather` for the `Bot Token`, get your numeric `Chat ID` via `@userinfobot` |
+| **WeChat (Personal)** | **`ServerChan`** | Sign in at [sct.ftqq.com](https://sct.ftqq.com/) → copy `https://sctapi.ftqq.com/SCT<key>.send` |
+| **Feishu / Lark** | **`Feishu Bot`** | Create a personal group → Settings → Bots → Add Custom Bot (keyword `AgentWatch`) → copy webhook URL |
+| **DingTalk** | **`DingTalk Bot`** | Create a personal group → Group Assistant → Add Custom Bot (keyword `AgentWatch`) → copy webhook URL |
+| **WeCom** | **`WeCom Bot`** | Create a personal group → Add Group Bot → copy webhook URL |
+| **Custom / n8n / Home Assistant** | **`Generic JSON`** | Any HTTP(S) POST endpoint — receives structured JSON (`source`, `event`, `title`, `message`, `level`) |
+
+**Setup**: Open **Settings → Notifications & Mobile Push** → enable **Auto Push** → pick your channel & paste URL → check desired events (including **Waiting-for-User Alert**) → click **Send Test Notification** to verify → **Save & Apply** (credentials are automatically encrypted at rest via **Windows DPAPI** / **macOS Keychain**).
+
+#### 6. Maintenance, Diagnostics & Migration
+- **Rebuild Local Ledger**: **Settings → Data Backup → Rebuild Local Ledger** cleanly wipes and re-parses local logs.
+- **Safe Bug Reports**: **Settings → Export Diagnostics (.zip)** (or `Ctrl+K` → Diagnostics) exports a privacy-scrubbed diagnostic bundle with usernames, home paths, and secrets automatically redacted.
+- **Cross-Platform Backup**: Export/restore sanitized `.zip` backups seamlessly between Windows and macOS.
 
 <a id="en-sidebar"></a>
 ### 🧩 Antigravity Sidebar Extension (Built on Official Plugin Spec)

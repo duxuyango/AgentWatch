@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-5eead4?style=flat-square)](LICENSE)
 
-[🇨🇳 简体中文 / Bilingual README](README.md) · [Screenshots](#-screenshots) · [Supported Agents](#-supported-agents--capabilities) · [Quick Start](#-quick-start) · [macOS Setup](#-macos-apple-silicon--intel) · [Features](#-key-features) · [CLI Statusline](#-cli-statusline--statejson)
+[🇨🇳 简体中文 / Bilingual README](README.md) · [Screenshots](#-screenshots) · [Supported Agents](#-supported-agents--capabilities) · [Quick Start](#-quick-start) · [User Guide](#-user-guide) · [Mobile Push](#-mobile-push-notifications) · [CLI Statusline](#-cli-statusline--statejson)
 
 </div>
 
@@ -85,6 +85,33 @@
   ```
 - Inside **Settings → Desktop**, click once to create a native **`AgentWatch.app`** bundle on Desktop or `~/Applications` (with custom `.icns` icon) and enable **macOS `LaunchAgent`** login startup.
 - Optional: Run **`./install-antigravity-plugin.sh`** to install the Antigravity sidebar extension into `~/.gemini/config/plugins/agentwatch/`.
+
+---
+
+## 📖 User Guide
+
+1. **First Launch & Tool Selection**: AgentWatch starts in **Monitor-Only mode** (auto-shutdown OFF). Click **Detect Tools** in the topbar to scan installed local agents and pin only what you use. Toggle **`EN` / `中文`** anytime in the topbar.
+2. **Live Status, Quotas & Projects**:
+   - Statuses distinguish 🟢 **Running**, 🟡 **Waiting** (pending approval/user input — never false-triggers stall or idle shutdown), 🟠 **Stalled**, and ⚪ **Idle**.
+   - White ticks on quota bars show elapsed time pacing; expired windows show **`Awaiting update`**; spend is labeled **`API equiv. est.`** separately from flat-rate subscriptions.
+   - Open the **Projects** tab in the left rail to rank repos by tokens/cache hit/cost and use **Merge Paths** to group multi-worktree folders.
+3. **Floating HUD Pro**: Toggle the topbar capsule (`Ctrl+Shift+H` on Windows), switch between **Mini / Std / Multi** modes, or enable **Click-Through** (hold `Alt` to drag), **Fullscreen / Game Auto-Hide**, and **6px Edge Auto-Dock** in **Settings → Desktop**.
+4. **Build-Safe Overnight Auto-Shutdown**: In **Settings → Auto-Shutdown Guard**, add build/training processes (e.g. `cargo, rustc, node, python, msbuild, cmake, ollama`) and enable **CPU Load Guard (`30%`)** so running builds pause both idle and 200s stall countdowns. Click the **bottom-left Power Ring** to arm Keep-Awake and guard mode.
+5. **Diagnostics & Migration**: Use **Settings → Data Backup** to **Rebuild Local Ledger**, export a **Sanitized Diagnostics (.zip)** (usernames/paths/secrets redacted), or export/restore cross-platform backups.
+
+### 📱 Mobile Push Notifications
+
+Configure phone alerts in **Settings → Notifications & Mobile Push** with zero self-hosted server:
+
+| Device / App | Channel | Setup |
+| --- | --- | --- |
+| **iPhone / iPad** | **Bark** | Install free **Bark** from App Store → paste `https://api.day.app/<your-key>/` |
+| **Telegram** | **Telegram Bot** | Paste `Bot Token` from `@BotFather` + numeric `Chat ID` from `@userinfobot` |
+| **WeChat** | **ServerChan** | Sign in at [sct.ftqq.com](https://sct.ftqq.com/) → paste `https://sctapi.ftqq.com/SCT<key>.send` |
+| **Feishu / DingTalk / WeCom** | **Group Bot** | Create a personal group → add Custom Bot (keyword `AgentWatch`) → paste Webhook URL |
+| **Custom / n8n** | **Generic JSON** | Any HTTP(S) POST endpoint receiving structured JSON payloads |
+
+Enable **Auto Push**, check events (including **Shutdown Countdown** and **Waiting-for-User Alert**), click **Send Test Notification**, then **Save & Apply** (secrets are encrypted at rest via **Windows DPAPI** / **macOS Keychain**).
 
 ---
 
